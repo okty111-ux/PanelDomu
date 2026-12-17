@@ -9,6 +9,7 @@
 #include <Update.h>
 #include <esp_http_client.h>
 #include <mbedtls/md.h>
+#include <mbedtls/base64.h>
 #include <sys/time.h>
 #include <time.h>
 #include <map>
@@ -461,6 +462,25 @@ static float numVal(JsonVariantConst v, bool& ok)
     return 0;
 }
 
+static String lastRingVal;
+static uint32_t ringUntil = 0;
+
+// doorbell_pic: base64 z adresem URL (czasem z prefiksem / w JSON-ie) -> URL
+static String picUrl(const char* v)
+{
+    if (!v || !*v) return "";
+    if (strncmp(v, "http", 4) == 0) return v;
+    size_t len = strlen(v), out = 0;
+    std::vector<unsigned char> buf(len);
+    if (mbedtls_base64_decode(buf.data(), buf.size(), &out, (const unsigned char*)v, len) != 0) return "";
+    String d((const char*)buf.data(), out);
+    int i = d.indexOf("http");
+    if (i < 0) return "";
+    int e = i;
+    while (e < (int)d.length() && d[e] != '"' && d[e] > ' ') e++;
+    return d.substring(i, e);
+}
+
 static void buildState(JsonDocument& out)
 {
     Lock l(dataMtx);
@@ -523,7 +543,30 @@ static void buildState(JsonDocument& out)
             JsonVariantConst v = firstOf(o, {"pir", "presence_state", "pir_state"});
             s["on"] = v.is<bool>() ? v.as<bool>() : (v.is<const char*>() && strcmp(v.as<const char*>(), "none") != 0);
         } else if (k == "intercom") {
-            s["ring"] = false;  // dzwonek w czasie rzeczywistym wymaga powiadomień push – patrz README
+            // zdjęcie z dzwonka: doorbell_pic / movement_detect_pic zawiera adres zdjęcia zakodowany base64
+            JsonVariantConst pic = firstOf(o, {"doorbell_pic", "movement_detect_pic", "alarm_message"});
+            if (pic.is<const char*>()) {
+                String u = picUrl(pic.as<const char*>());
+                if (u.length()) s["img"] = u;
+            }
+            // moment ostatniego dzwonka (sekundy) – nowa wartość = ktoś dzwonił
+            JsonVariantConst act = o["doorbell_active"];
+            if (!act.isNull()) {
+                String a = act.as<String>();
+                if (a.length() && a != lastRingVal) {
+                    if (lastRingVal.length()) ringUntil = now + 60000;
+                    lastRingVal = a;
+                }
+                time_t rt = (time_t)atol(a.c_str());
+                if (rt > 1700000000) {
+                    struct tm tm;
+                    localtime_r(&rt, &tm);
+                    char b[16];
+                    strftime(b, sizeof b, "%d.%m %H:%M", &tm);
+                    s["last"] = b;
+                }
+            }
+            s["ring"] = (int32_t)(ringUntil - now) > 0;
         }
     }
 }

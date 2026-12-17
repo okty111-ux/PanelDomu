@@ -301,7 +301,8 @@ function openPop(id){
   PC.appendChild(row([btn('Stop',function(){cmd(id,'off');done();})]));
  } else if(d.t==='intercom'){
   var im=document.createElement('div'); im.style.cssText='height:190px;border-radius:10px;background:#11151b center/cover no-repeat;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;color:#6c7586;font-size:15px';
-  if(s.img){ im.style.backgroundImage='url('+s.img+')'; } else im.textContent=s.ring?'zdjęcie z dzwonka…':'brak zdjęcia';
+  if(s.img){ im.style.backgroundImage='url('+s.img+')'; } else im.textContent=s.ring?'zdjęcie z dzwonka…':'brak zdjęcia z dzwonka';
+  if(s.last){ var lt=document.createElement('div'); lt.className='bigs'; lt.style.marginTop='6px'; lt.textContent='ostatni dzwonek: '+s.last; PC.appendChild(lt); }
   PC.appendChild(im);
   PC.appendChild(row([btn('Otwórz',function(){cmd(id,'unlock');done();},'pri'),btn('Na żywo',function(){cmd(id,'live');arm(30000);}),btn('Zamknij',function(){ST[id].ring=false;closePop();})]));
  } else if(d.t==='th'||d.t==='t'){
