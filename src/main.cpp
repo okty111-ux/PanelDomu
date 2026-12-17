@@ -473,7 +473,8 @@ static String picUrl(const char* v)
     size_t len = strlen(v), out = 0;
     std::vector<unsigned char> buf(len);
     if (mbedtls_base64_decode(buf.data(), buf.size(), &out, (const unsigned char*)v, len) != 0) return "";
-    String d((const char*)buf.data(), out);
+    String d;
+    d.concat((const char*)buf.data(), out);
     int i = d.indexOf("http");
     if (i < 0) return "";
     int e = i;
