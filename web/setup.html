@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PanelDomu – ustawienia</title>
+<!-- przygotował Okty -->
+<style>
+body{margin:0;background:#12151b;color:#e6e9ef;font-family:Roboto,Arial,sans-serif;font-size:15px}
+header{background:#1a1e26;border-bottom:1px solid #262b35;padding:12px 16px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center}
+header b{font-size:18px}
+header a{margin-left:auto;color:#8fb4ff;text-decoration:none}
+main{max-width:760px;margin:0 auto;padding:12px}
+.card{background:#1b2029;border:1px solid #2a303c;border-radius:12px;padding:14px 16px;margin:12px 0}
+h2{font-size:16px;margin:0 0 10px;color:#cfd6e2}
+label{display:block;margin:10px 0 4px;color:#9aa4b5;font-size:13px}
+input,select{width:100%;box-sizing:border-box;background:#12151b;color:#e6e9ef;border:1px solid #333a47;border-radius:8px;padding:9px 10px;font-size:15px}
+input[type=checkbox]{width:auto;margin-right:8px}
+.row{display:-webkit-flex;display:flex}
+.row>div{-webkit-flex:1;flex:1;margin-right:10px}
+.row>div:last-child{margin-right:0}
+button{background:#2d5bd7;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;margin:12px 8px 0 0}
+button.sec{background:#2c3442}
+.kv{display:-webkit-flex;display:flex;padding:4px 0;border-bottom:1px solid #232934}
+.kv span:first-child{color:#9aa4b5;width:45%}
+.ok{color:#5fd08a}.bad{color:#ff7b72}.warn{color:#ffc56b}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:5px 4px;border-bottom:1px solid #232934;text-align:left}
+td input{padding:6px;font-size:13px}
+.hint{color:#8f99ab;font-size:13px;margin-top:6px}
+#toast{position:fixed;left:50%;bottom:20px;width:300px;margin-left:-150px;background:#1f7a45;color:#fff;padding:12px;border-radius:10px;text-align:center;display:none}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;background:#12151b;padding:8px;border-radius:8px;max-height:300px;overflow:auto}
+footer{color:#5f6878;text-align:center;font-size:12px;margin:20px 0}
+</style>
+</head>
+<body>
+<header><b>PanelDomu – ustawienia</b><a href="/">← panel</a></header>
+<main>
+<div class="card"><h2>Stan</h2><div id="st"></div>
+<button class="sec" onclick="post('api/refresh',{},'Odświeżam dane z chmury')">Odśwież teraz</button></div>
+
+<div class="card"><h2>Wi-Fi</h2>
+<label>Nazwa sieci (SSID)</label><input id="ssid">
+<label>Hasło <span id="passH" class="hint"></span></label><input id="pass" type="password" placeholder="zostaw puste, aby nie zmieniać">
+<div class="hint">Po zmianie Wi-Fi panel uruchomi się ponownie. Jeśli nie połączy się z siecią, wystawi własną sieć <b>PanelDomu</b> (hasło <b>paneldomu</b>), a ustawienia są pod 192.168.4.1/setup.</div>
+<button onclick="saveWifi()">Zapisz Wi-Fi</button></div>
+
+<div class="card"><h2>Chmura Tuya</h2>
+<label>Access ID / Client ID</label><input id="cid" autocomplete="off">
+<label>Access Secret <span id="secH" class="hint"></span></label><input id="secret" type="password" autocomplete="off" placeholder="zostaw puste, aby nie zmieniać">
+<label>Centrum danych</label>
+<select id="host"><option value="openapi.tuyaeu.com">Central Europe (tuyaeu)</option><option value="openapi-weaz.tuyaeu.com">Western Europe</option><option value="openapi.tuyaus.com">Western America</option><option value="openapi.tuyacn.com">China</option><option value="openapi.tuyain.com">India</option></select>
+<div class="row"><div><label>Odświeżanie w dzień [s]</label><input id="pd" type="number" min="30"></div><div><label>W nocy 23–6 [s]</label><input id="pn" type="number" min="30"></div></div>
+<div class="hint">Darmowy plan Tuya ma limit ok. 26 000 zapytań w miesiącu. Przy 150 s w dzień i 600 s w nocy wychodzi ok. 15–20 tys. Po każdym sterowaniu stan odświeża się od razu.</div>
+<label>Otwieranie bramy garażowej</label>
+<select id="gate"><option value="0">brama Garaż (sterownik z czujnikiem)</option><option value="1">moduł „garaż”, kanał 2 (impuls 1 s)</option><option value="2">przycisk garaż (inching)</option></select>
+<label><input type="checkbox" id="covInv">Odwróć kierunek procentów rolet</label>
+<label><input type="checkbox" id="gateInv">Odwróć stan czujnika bramy</label>
+<button onclick="saveTuya()">Zapisz</button></div>
+
+<div class="card"><h2>Urządzenia na rzucie</h2>
+<table><thead><tr><th>Na rzucie</th><th>Device ID z Tuya</th><th>Stan</th></tr></thead><tbody id="devs"></tbody></table>
+<button onclick="saveDevs()">Zapisz przypisania</button>
+<button class="sec" onclick="showRaw()">Pokaż surowe dane z Tuya</button>
+<pre id="raw" style="display:none"></pre></div>
+
+<div class="card"><h2>Aktualizacja z GitHuba</h2><div id="upd"></div>
+<button class="sec" onclick="post('api/update/check',{},'Sprawdzam…')">Sprawdź</button>
+<button id="bInst" onclick="if(confirm('Zainstalować nową wersję?'))post('api/update/install',{},'Pobieram aktualizację…')">Zainstaluj</button>
+<button class="sec" onclick="if(confirm('Uruchomić ponownie?'))post('api/restart',{},'Restart…')">Restart</button></div>
+<footer>PanelDomu · przygotował Okty</footer>
+</main>
+<div id="toast"></div>
+<script>
+var NAMES={brama:'Brama garażowa',domofon:'Wideodomofon',drzwi:'Drzwi wejściowe',r_kuch:'Roleta kuchnia',r_sal_s:'Roleta salon środek',r_sal_p:'Roleta salon prawa',th_sal:'Temp. salon',th_gar:'Temp. garaż',th_syp:'Temp. sypialnia',t_biuro:'Temp. biuro',podl:'Podlewanie',sw_sch:'Światło schody',wen_gar:'Wentylator garaż',ob_gar:'Obecność garaż',sw_gar:'Moduł „garaż” (światło + kanał 2)',led_gar:'LED garaż',wen_syp:'Wentylator sypialnia',ru_gard:'Ruch garderoba',sw_gard:'Światło garderoba',przycisk:'Przycisk garaż'};
+function $(i){return document.getElementById(i);}
+function xhr(m,u,b,ok,err){var r=new XMLHttpRequest();r.open(m,u,true);r.onreadystatechange=function(){if(r.readyState!==4)return;if(r.status===200){var j={};try{j=JSON.parse(r.responseText||'{}');}catch(e){}ok&&ok(j);}else err&&err(r.status);};if(b){r.setRequestHeader('Content-Type','application/json');r.send(JSON.stringify(b));}else r.send();}
+function toast(t,bad){var e=$('toast');e.textContent=t;e.style.background=bad?'#9b2c2c':'#1f7a45';e.style.display='block';clearTimeout(e._t);e._t=setTimeout(function(){e.style.display='none';},3500);}
+function post(u,b,msg){xhr('POST',u,b,function(){toast(msg);setTimeout(load,1500);},function(s){toast('Błąd '+s,1);});}
+function kv(k,v,c){return '<div class="kv"><span>'+k+'</span><span class="'+(c||'')+'">'+v+'</span></div>';}
+var filled=false;
+function load(){xhr('GET','api/config',null,function(c){
+ var h='';
+ h+=kv('Wersja','v'+c.version+' ('+c.asset+')');
+ h+=kv('Wi-Fi',c.ap?'tryb konfiguracji (sieć PanelDomu)':(c.ip+' · sygnał '+c.rssi+' dBm'),c.ap?'warn':'ok');
+ h+=kv('Czas z internetu',c.time_ok?'OK':'czekam…',c.time_ok?'ok':'warn');
+ h+=kv('Chmura Tuya',c.poll_ok?'połączono':(c.token_ok?'token OK, brak danych':'brak połączenia'),c.poll_ok?'ok':'bad');
+ if(c.error)h+=kv('Ostatni błąd',c.error,'bad');
+ h+=kv('Ostatnie odświeżenie',c.last_poll_s<0?'jeszcze nie':c.last_poll_s+' s temu (następne za '+Math.max(0,c.next_poll_s)+' s)');
+ h+=kv('Zapytania w miesiącu',c.usage+(c.usage_month?' ('+c.usage_month+')':'')+' / ~26 000',c.usage>22000?'bad':(c.usage>18000?'warn':''));
+ h+=kv('Wolna pamięć',Math.round(c.heap/1024)+' kB · działa '+Math.round(c.uptime_s/60)+' min');
+ $('st').innerHTML=h;
+ $('passH').textContent=c.has_pass?'(zapisane)':'';$('secH').textContent=c.has_secret?'(zapisany)':'(wymagany)';
+ if(!filled){filled=true;$('ssid').value=c.ssid;$('cid').value=c.cid;$('host').value=c.host;$('pd').value=c.poll_day;$('pn').value=c.poll_night;$('gate').value=c.gate_cmd;$('covInv').checked=c.cover_inv;$('gateInv').checked=c.gate_inv;
+  var t='';for(var i=0;i<c.devices.length;i++){var d=c.devices[i];t+='<tr><td>'+(NAMES[d.id]||d.id)+'</td><td><input data-id="'+d.id+'" value="'+d.tid+'"></td><td id="on_'+d.id+'"></td></tr>';}$('devs').innerHTML=t;}
+ for(var j=0;j<c.devices.length;j++){var e=c.devices[j],td=$('on_'+e.id);if(td){td.innerHTML=e.online===false?'<span class="bad">offline</span>':(e.codes?'<span class="ok">'+e.codes+' kodów</span>':'<span class="warn">brak danych</span>');}}
+});
+ xhr('GET','api/update',null,function(u){var s={idle:'–',checking:'sprawdzanie…',uptodate:'aktualna',available:'jest nowsza: '+u.latest_tag,downloading:'pobieranie… '+(u.total?Math.round(u.done*100/u.total)+'%':Math.round(u.done/1024)+' kB'),done:'zainstalowano, restart…',error:'błąd'};
+  $('upd').innerHTML=kv('Zainstalowana','v'+u.version)+kv('Na GitHubie',u.latest?('v'+u.latest):'nie sprawdzano')+kv('Stan',s[u.state]||u.state,u.state==='error'?'bad':(u.available?'warn':'ok'))+(u.message?kv('Komunikat',u.message):'');
+  $('bInst').disabled=!u.available;$('bInst').style.opacity=u.available?1:.5;});
+}
+function saveWifi(){var b={ssid:$('ssid').value};if($('pass').value)b.pass=$('pass').value;xhr('POST','api/config',b,function(j){toast(j.restart?'Zapisano – restart, połącz się ponownie':'Zapisano');});}
+function saveTuya(){var b={cid:$('cid').value,host:$('host').value,poll_day:+$('pd').value,poll_night:+$('pn').value,gate_cmd:+$('gate').value,cover_inv:$('covInv').checked,gate_inv:$('gateInv').checked};if($('secret').value)b.secret=$('secret').value;xhr('POST','api/config',b,function(){$('secret').value='';toast('Zapisano');setTimeout(load,2500);});}
+function saveDevs(){var b={tid:{}},ins=$('devs').getElementsByTagName('input');for(var i=0;i<ins.length;i++)b.tid[ins[i].getAttribute('data-id')]=ins[i].value.replace(/\s/g,'');xhr('POST','api/config',b,function(){toast('Zapisano');setTimeout(load,3000);});}
+function showRaw(){xhr('GET','api/raw',null,function(j){var p=$('raw');p.style.display='block';p.textContent=JSON.stringify(j,null,1);});}
+load();setInterval(load,5000);
+</script>
+</body>
+</html>

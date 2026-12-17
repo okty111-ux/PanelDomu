@@ -1,0 +1,1067 @@
+// PanelDomu – panel domu na ESP32: rzut parteru i piętra, sterowanie urządzeniami Tuya przez Tuya Cloud.
+// Przygotował Okty.
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <LittleFS.h>
+#include <ArduinoJson.h>
+#include <Update.h>
+#include <esp_http_client.h>
+#include <mbedtls/md.h>
+#include <sys/time.h>
+#include <time.h>
+#include <map>
+#include <vector>
+
+extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
+
+#ifndef FW_VERSION
+#define FW_VERSION 0
+#endif
+#ifndef FW_REPO
+#define FW_REPO "okty111-ux/PanelDomu"
+#endif
+#ifndef FW_ASSET
+#define FW_ASSET "paneldomu-esp32c3.bin"
+#endif
+
+extern const char INDEX_HTML[] asm("_binary_web_index_html_start");
+extern const char SETUP_HTML[] asm("_binary_web_setup_html_start");
+
+static WebServer server(80);
+static SemaphoreHandle_t dataMtx;  // stan urządzeń, konfiguracja
+static SemaphoreHandle_t tuyaMtx;  // jedno zapytanie do chmury naraz
+
+struct Lock {
+    SemaphoreHandle_t m;
+    explicit Lock(SemaphoreHandle_t x) : m(x) { xSemaphoreTake(m, portMAX_DELAY); }
+    ~Lock() { xSemaphoreGive(m); }
+};
+
+// ------------------------------------------------------------------ urządzenia na rzucie
+struct PDev {
+    const char* id;
+    const char* kind;
+    const char* defTid;
+};
+static const PDev PDEVS[] = {
+    {"brama", "gate", "bf3d65b7b6cd3884a35wim"},
+    {"domofon", "intercom", "bfe9564849530a86bajkpx"},
+    {"drzwi", "door", "bfdacabc254a6c9a772nv0"},
+    {"r_kuch", "cover", "bf3735c9b88c109bd0i9lw"},
+    {"r_sal_s", "cover", "bf7677da4196fbaccdnjlh"},
+    {"r_sal_p", "cover", "bf889128d36fcfc744yaff"},
+    {"th_sal", "th", "bfece831e57cab83bdbucn"},
+    {"th_gar", "th", "bfd800ybozm2bnpa"},
+    {"th_syp", "th", "bf41caee6c5435820c06sf"},
+    {"t_biuro", "th", "bf3bb5wupnnf5v9d"},
+    {"podl", "valve", "bfb016612cc0bc50de6epj"},
+    {"sw_sch", "light", "bf89b60a52b266ee82hv4y"},
+    {"wen_gar", "fan", "bfd2d48bc31698467esu72"},
+    {"ob_gar", "presence", "bf9a90a31ace145e83fyuf"},
+    {"sw_gar", "light", "bf50601606cb8732e6t72z"},  // moduł „garaż”: kanał 1 światło, kanał 2 brama
+    {"led_gar", "led", "bfc3347bef3176bb1eylcv"},
+    {"wen_syp", "fan", "bfb97663ac15a3f0b2st2j"},
+    {"ru_gard", "motion", "bff95ae92af071e888ug15"},
+    {"sw_gard", "light", "bf38d32ba18c71e37eoyx4"},
+    {"przycisk", "button", "bf601b67b0dbb6ce95fvgd"},  // „przycisk garaż” (inching) – otwieranie bramy
+};
+static const int NDEV = sizeof(PDEVS) / sizeof(PDEVS[0]);
+
+// ------------------------------------------------------------------ konfiguracja
+struct Cfg {
+    String ssid, pass;
+    String cid, secret;
+    String host = "openapi.tuyaeu.com";
+    int pollDay = 150;    // s
+    int pollNight = 600;  // s (23:00–6:00)
+    int gateCmd = 0;      // 0: brama Garaż, 1: moduł garaż kanał 2, 2: przycisk garaż
+    bool coverInv = false;
+    bool gateInv = false;
+    String tid[NDEV];
+} cfg;
+
+static void loadCfg()
+{
+    for (int i = 0; i < NDEV; i++) cfg.tid[i] = PDEVS[i].defTid;
+    File f = LittleFS.open("/config.json", "r");
+    if (!f) return;
+    JsonDocument d;
+    if (deserializeJson(d, f)) {
+        f.close();
+        return;
+    }
+    f.close();
+    cfg.ssid = d["ssid"] | "";
+    cfg.pass = d["pass"] | "";
+    cfg.cid = d["cid"] | "";
+    cfg.secret = d["secret"] | "";
+    cfg.host = d["host"] | "openapi.tuyaeu.com";
+    cfg.pollDay = constrain((int)(d["poll_day"] | 150), 30, 3600);
+    cfg.pollNight = constrain((int)(d["poll_night"] | 600), 30, 7200);
+    cfg.gateCmd = constrain((int)(d["gate_cmd"] | 0), 0, 2);
+    cfg.coverInv = d["cover_inv"] | false;
+    cfg.gateInv = d["gate_inv"] | false;
+    for (int i = 0; i < NDEV; i++) {
+        const char* t = d["tid"][PDEVS[i].id] | (const char*)nullptr;
+        if (t) cfg.tid[i] = t;
+    }
+}
+
+static void saveCfg()
+{
+    JsonDocument d;
+    d["ssid"] = cfg.ssid;
+    d["pass"] = cfg.pass;
+    d["cid"] = cfg.cid;
+    d["secret"] = cfg.secret;
+    d["host"] = cfg.host;
+    d["poll_day"] = cfg.pollDay;
+    d["poll_night"] = cfg.pollNight;
+    d["gate_cmd"] = cfg.gateCmd;
+    d["cover_inv"] = cfg.coverInv;
+    d["gate_inv"] = cfg.gateInv;
+    for (int i = 0; i < NDEV; i++) d["tid"][PDEVS[i].id] = cfg.tid[i];
+    File f = LittleFS.open("/config.json", "w");
+    if (!f) return;
+    serializeJson(d, f);
+    f.close();
+}
+
+static int devIndex(const String& id)
+{
+    for (int i = 0; i < NDEV; i++)
+        if (id == PDEVS[i].id) return i;
+    return -1;
+}
+
+// ------------------------------------------------------------------ stan
+static JsonDocument raw;                // tid -> {code: value}
+static std::map<String, bool> online;   // tid -> online
+static String lastErr;
+static uint32_t lastPollMs = 0, nextPollMs = 0, lastOnlineMs = 0;
+static bool everPolled = false, pollOk = false;
+static uint32_t valveOffAt = 0;          // ms, 0 = brak
+static uint32_t gateMovingUntil = 0;
+static int gateOpenBefore = -1;
+
+// licznik zapytań w miesiącu (limit darmowego planu Tuya: 26 000 / miesiąc)
+static String usageMonth;
+static uint32_t usageCount = 0, usageSaved = 0;
+
+static bool timeValid()
+{
+    return time(nullptr) > 1700000000;
+}
+
+static String monthKey()
+{
+    time_t t = time(nullptr);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    char b[8];
+    strftime(b, sizeof b, "%Y-%m", &tm);
+    return b;
+}
+
+static void loadUsage()
+{
+    File f = LittleFS.open("/usage.json", "r");
+    if (!f) return;
+    JsonDocument d;
+    if (!deserializeJson(d, f)) {
+        usageMonth = d["m"] | "";
+        usageCount = d["n"] | 0;
+        usageSaved = usageCount;
+    }
+    f.close();
+}
+
+static void saveUsage()
+{
+    File f = LittleFS.open("/usage.json", "w");
+    if (!f) return;
+    JsonDocument d;
+    d["m"] = usageMonth;
+    d["n"] = usageCount;
+    serializeJson(d, f);
+    f.close();
+    usageSaved = usageCount;
+}
+
+static void countCall()
+{
+    if (timeValid()) {
+        String m = monthKey();
+        if (m != usageMonth) {
+            usageMonth = m;
+            usageCount = 0;
+        }
+    }
+    usageCount++;
+    if (usageCount - usageSaved >= 10) saveUsage();
+}
+
+// ------------------------------------------------------------------ HTTPS
+static bool httpsReq(const char* method, const String& url, const String& body,
+    const std::vector<std::pair<String, String>>& hdr, String& resp, int& status, int maxLen = 24000)
+{
+    esp_http_client_config_t c = {};
+    c.url = url.c_str();
+    c.crt_bundle_attach = esp_crt_bundle_attach;
+    c.timeout_ms = 12000;
+    c.buffer_size = 2048;
+    c.buffer_size_tx = 1536;
+    c.disable_auto_redirect = true;
+    c.method = strcmp(method, "POST") == 0 ? HTTP_METHOD_POST : HTTP_METHOD_GET;
+    esp_http_client_handle_t h = esp_http_client_init(&c);
+    if (!h) return false;
+    for (auto& p : hdr) esp_http_client_set_header(h, p.first.c_str(), p.second.c_str());
+    bool ok = false;
+    if (esp_http_client_open(h, body.length()) == ESP_OK) {
+        if (body.length()) esp_http_client_write(h, body.c_str(), body.length());
+        esp_http_client_fetch_headers(h);
+        status = esp_http_client_get_status_code(h);
+        resp = "";
+        char buf[512];
+        int n;
+        while ((n = esp_http_client_read(h, buf, sizeof buf)) > 0) {
+            if ((int)resp.length() + n > maxLen) break;
+            resp.concat(buf, n);
+        }
+        ok = true;
+    } else {
+        status = -1;
+    }
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    return ok;
+}
+
+// ------------------------------------------------------------------ Tuya OpenAPI (podpis HMAC-SHA256)
+static String token;
+static uint32_t tokenUntil = 0;
+
+static String hexs(const uint8_t* d, size_t n, bool upper)
+{
+    static const char* lo = "0123456789abcdef";
+    static const char* up = "0123456789ABCDEF";
+    const char* a = upper ? up : lo;
+    String s;
+    s.reserve(n * 2);
+    for (size_t i = 0; i < n; i++) {
+        s += a[d[i] >> 4];
+        s += a[d[i] & 15];
+    }
+    return s;
+}
+
+static String sha256hex(const String& s)
+{
+    uint8_t o[32];
+    mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t*)s.c_str(), s.length(), o);
+    return hexs(o, 32, false);
+}
+
+static String hmacUpper(const String& key, const String& msg)
+{
+    uint8_t o[32];
+    mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), (const uint8_t*)key.c_str(), key.length(),
+        (const uint8_t*)msg.c_str(), msg.length(), o);
+    return hexs(o, 32, true);
+}
+
+static String nowMsStr()
+{
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    uint64_t ms = (uint64_t)tv.tv_sec * 1000ULL + tv.tv_usec / 1000;
+    char b[24];
+    snprintf(b, sizeof b, "%llu", (unsigned long long)ms);
+    return b;
+}
+
+static bool tuyaRaw(const char* method, const String& path, const String& body, JsonDocument& out, bool withToken)
+{
+    String t = nowMsStr();
+    String sts = String(method) + "\n" + sha256hex(body) + "\n\n" + path;
+    String sign = hmacUpper(cfg.secret, cfg.cid + (withToken ? token : String()) + t + sts);
+    std::vector<std::pair<String, String>> h = {
+        {"client_id", cfg.cid}, {"sign", sign}, {"t", t}, {"sign_method", "HMAC-SHA256"}, {"nonce", ""},
+        {"Content-Type", "application/json"}};
+    if (withToken) h.push_back({"access_token", token});
+    String resp;
+    int st = 0;
+    countCall();
+    if (!httpsReq(method, "https://" + cfg.host + path, body, h, resp, st)) {
+        lastErr = "Brak połączenia z chmurą Tuya";
+        return false;
+    }
+    out.clear();
+    if (deserializeJson(out, resp)) {
+        lastErr = "Chmura Tuya: odpowiedź HTTP " + String(st);
+        return false;
+    }
+    if (!(out["success"] | false)) {
+        int code = out["code"] | 0;
+        lastErr = "Tuya " + String(code) + ": " + String((const char*)(out["msg"] | ""));
+        if (code == 1010 || code == 1011 || code == 1012) token = "";  // token nieważny
+        return false;
+    }
+    return true;
+}
+
+static bool ensureToken()
+{
+    if (cfg.cid.isEmpty() || cfg.secret.isEmpty()) {
+        lastErr = "Wpisz Access ID i Access Secret w ustawieniach";
+        return false;
+    }
+    if (!timeValid()) {
+        lastErr = "Czekam na czas z internetu (NTP)";
+        return false;
+    }
+    if (token.length() && (int32_t)(tokenUntil - millis()) > 0) return true;
+    JsonDocument d;
+    if (!tuyaRaw("GET", "/v1.0/token?grant_type=1", "", d, false)) return false;
+    token = d["result"]["access_token"] | "";
+    uint32_t exp = d["result"]["expire_time"] | 7200;
+    tokenUntil = millis() + (exp > 120 ? exp - 60 : exp) * 1000UL;
+    return token.length() > 0;
+}
+
+static bool tuya(const char* method, const String& path, const String& body, JsonDocument& out)
+{
+    Lock l(tuyaMtx);
+    if (!ensureToken()) return false;
+    if (tuyaRaw(method, path, body, out, true)) return true;
+    if (token.isEmpty() && ensureToken()) return tuyaRaw(method, path, body, out, true);  // ponów z nowym tokenem
+    return false;
+}
+
+static String uniqueIds()
+{
+    String ids;
+    for (int i = 0; i < NDEV; i++) {
+        const String& t = cfg.tid[i];
+        if (t.isEmpty() || ids.indexOf(t) >= 0) continue;
+        if (ids.length()) ids += ",";
+        ids += t;
+    }
+    return ids;
+}
+
+static void pollStatus()
+{
+    String ids = uniqueIds();
+    if (ids.isEmpty()) return;
+    JsonDocument d;
+    bool ok = tuya("GET", "/v1.0/iot-03/devices/status?device_ids=" + ids, "", d);
+    lastPollMs = millis();
+    pollOk = ok;
+    if (!ok) return;
+    everPolled = true;
+    lastErr = "";
+    Lock l(dataMtx);
+    for (JsonObject dev : d["result"].as<JsonArray>()) {
+        const char* id = dev["id"] | "";
+        if (!*id) continue;
+        JsonObject o = raw[id].to<JsonObject>();
+        for (JsonObject s : dev["status"].as<JsonArray>()) {
+            const char* code = s["code"] | "";
+            if (*code) o[code] = s["value"];
+        }
+    }
+}
+
+static void pollOnline()
+{
+    String ids = uniqueIds();
+    if (ids.isEmpty()) return;
+    JsonDocument d;
+    if (!tuya("GET", "/v2.0/cloud/thing/batch?device_ids=" + ids, "", d)) return;
+    lastOnlineMs = millis();
+    JsonArray arr = d["result"].is<JsonArray>() ? d["result"].as<JsonArray>() : d["result"]["list"].as<JsonArray>();
+    Lock l(dataMtx);
+    for (JsonObject o : arr) {
+        const char* id = o["id"] | "";
+        if (!*id) continue;
+        if (!o["is_online"].isNull()) online[id] = o["is_online"].as<bool>();
+        else if (!o["online"].isNull()) online[id] = o["online"].as<bool>();
+    }
+}
+
+// wysłanie komend; po sukcesie zapisuje wartości lokalnie, żeby panel od razu pokazał zmianę
+static bool sendCmd(const String& tid, JsonDocument& cmds)
+{
+    String body;
+    serializeJson(cmds, body);
+    JsonDocument d;
+    bool ok = tuya("POST", "/v1.0/iot-03/devices/" + tid + "/commands", body, d);
+    if (ok) {
+        Lock l(dataMtx);
+        JsonObject o = raw[tid].is<JsonObject>() ? raw[tid].as<JsonObject>() : raw[tid].to<JsonObject>();
+        for (JsonObject c : cmds["commands"].as<JsonArray>()) o[(const char*)c["code"]] = c["value"];
+        nextPollMs = millis() + 4000;  // dociągnij prawdziwy stan
+    }
+    return ok;
+}
+
+template <typename T>
+static bool cmd1v(const String& tid, const char* code, T v)
+{
+    JsonDocument c;
+    JsonObject o = c["commands"].add<JsonObject>();
+    o["code"] = code;
+    o["value"] = v;
+    return sendCmd(tid, c);
+}
+
+// opóźnione komendy (np. wyłączenie przekaźnika po 1 s)
+struct Delayed {
+    String tid, code;
+    bool val;
+    uint32_t at;
+};
+static std::vector<Delayed> delayed;
+
+// ------------------------------------------------------------------ interpretacja stanu
+static JsonVariantConst firstOf(JsonObjectConst o, std::initializer_list<const char*> codes, const char** found = nullptr)
+{
+    for (const char* c : codes)
+        if (!o[c].isNull()) {
+            if (found) *found = c;
+            return o[c];
+        }
+    return JsonVariantConst();
+}
+
+static const char* switchCode(JsonObjectConst o)
+{
+    const char* f = "switch_1";
+    firstOf(o, {"switch_1", "switch", "switch_led", "switch_on"}, &f);
+    return f;
+}
+
+static float numVal(JsonVariantConst v, bool& ok)
+{
+    ok = false;
+    if (v.is<float>() || v.is<int>() || v.is<long>()) {
+        ok = true;
+        return v.as<float>();
+    }
+    if (v.is<const char*>()) {
+        const char* s = v.as<const char*>();
+        if (s && *s) {
+            ok = true;
+            return atof(s);
+        }
+    }
+    return 0;
+}
+
+static void buildState(JsonDocument& out)
+{
+    Lock l(dataMtx);
+    uint32_t now = millis();
+    for (int i = 0; i < NDEV; i++) {
+        const PDev& p = PDEVS[i];
+        const String& tid = cfg.tid[i];
+        JsonObjectConst o = raw[tid].as<JsonObjectConst>();
+        JsonObject s = out[p.id].to<JsonObject>();
+        auto on = online.find(tid);
+        if (on != online.end() && !on->second) s["offline"] = true;
+        if (o.isNull() && everPolled) s["offline"] = true;
+        String k = p.kind;
+        bool ok;
+        if (k == "cover") {
+            JsonVariantConst v = firstOf(o, {"percent_state", "percent_control", "position"});
+            float pos = numVal(v, ok);
+            if (ok) s["pos"] = cfg.coverInv ? 100 - pos : pos;
+            else s["pos"] = 50;
+        } else if (k == "gate") {
+            JsonVariantConst v = firstOf(o, {"doorcontact_state", "door_contact_state", "door_state"});
+            bool open = v.is<bool>() ? v.as<bool>() : (v.is<const char*>() && strcmp(v.as<const char*>(), "open") == 0);
+            if (cfg.gateInv) open = !open;
+            s["open"] = open;
+            if (gateOpenBefore >= 0 && (int)open != gateOpenBefore) gateMovingUntil = 0;  // czujnik się zmienił
+            s["moving"] = (int32_t)(gateMovingUntil - now) > 0;
+        } else if (k == "door") {
+            s["open"] = (bool)(firstOf(o, {"switch_1", "switch"}) | false);
+        } else if (k == "light" || k == "fan" || k == "led" || k == "button") {
+            s["on"] = (bool)(o[switchCode(o)] | false);
+            if (k == "led") {
+                const char* bc = nullptr;
+                JsonVariantConst b = firstOf(o, {"bright_value_v2", "bright_value", "bright_value_1"}, &bc);
+                float bv = numVal(b, ok);
+                if (ok) s["bri"] = (int)round(strcmp(bc, "bright_value_v2") == 0 ? bv / 10 : bv * 100 / 255);
+            }
+        } else if (k == "valve") {
+            bool vo = (bool)(firstOf(o, {"switch", "switch_1"}) | false);
+            s["on"] = vo;
+            int left = 0;
+            float cd = numVal(firstOf(o, {"countdown_1", "countdown", "countdown_left"}), ok);
+            if (ok && cd > 0) left = (int)ceil(cd / 60);
+            if (!left && valveOffAt && (int32_t)(valveOffAt - now) > 0) left = (valveOffAt - now + 59999) / 60000;
+            if (vo && left) s["left"] = left;
+        } else if (k == "th") {
+            float t = numVal(firstOf(o, {"va_temperature", "temp_current", "temperature", "temp_value"}), ok);
+            if (ok) {
+                if (fabs(t) > 60) t /= 10;
+                s["t"] = round(t * 10) / 10;
+            }
+            float h = numVal(firstOf(o, {"va_humidity", "humidity_value", "humidity"}), ok);
+            if (ok) {
+                if (h > 100) h /= 10;
+                s["h"] = round(h);
+            }
+        } else if (k == "presence") {
+            JsonVariantConst v = firstOf(o, {"presence_state", "pir", "presence"});
+            s["on"] = v.is<bool>() ? v.as<bool>() : (v.is<const char*>() && strcmp(v.as<const char*>(), "none") != 0);
+        } else if (k == "motion") {
+            JsonVariantConst v = firstOf(o, {"pir", "presence_state", "pir_state"});
+            s["on"] = v.is<bool>() ? v.as<bool>() : (v.is<const char*>() && strcmp(v.as<const char*>(), "none") != 0);
+        } else if (k == "intercom") {
+            s["ring"] = false;  // dzwonek w czasie rzeczywistym wymaga powiadomień push – patrz README
+        }
+    }
+}
+
+// ------------------------------------------------------------------ obsługa komend z panelu
+static String handleCommand(const String& id, const String& c, JsonVariantConst val, String& url)
+{
+    int i = devIndex(id);
+    if (i < 0) return "nieznane urządzenie";
+    String k = PDEVS[i].kind;
+    String tid = cfg.tid[i];
+    JsonDocument snap;  // kopia kodów, żeby nie trzymać blokady podczas zapytania
+    {
+        Lock l(dataMtx);
+        snap.set(raw[tid]);
+    }
+    JsonObjectConst o = snap.as<JsonObjectConst>();
+    bool ok = false;
+    if (k == "cover") {
+        if (c == "open" || c == "close" || c == "stop") ok = cmd1v(tid, "control", c.c_str());
+        else if (c == "pos") {
+            int v = constrain((int)(val | 50), 0, 100);
+            ok = cmd1v(tid, "percent_control", cfg.coverInv ? 100 - v : v);
+        }
+    } else if (k == "light" || k == "fan" || k == "led") {
+        if (c == "on" || c == "off") ok = cmd1v(tid, id == "sw_gar" ? "switch_1" : switchCode(o), c == "on");
+        else if (c == "bri") {
+            int v = constrain((int)(val | 50), 1, 100);
+            if (!o["bright_value_v2"].isNull()) ok = cmd1v(tid, "bright_value_v2", v * 10);
+            else ok = cmd1v(tid, "bright_value", v * 255 / 100);
+        }
+    } else if (k == "valve") {
+        const char* sc = "switch";
+        firstOf(o, {"switch", "switch_1"}, &sc);
+        if (c == "run") {
+            int mins = constrain((int)(val | 10), 1, 120);
+            ok = cmd1v(tid, sc, true);
+            const char* cc = nullptr;
+            firstOf(o, {"countdown_1", "countdown"}, &cc);
+            if (ok && cc) cmd1v(tid, cc, mins * 60);
+            valveOffAt = millis() + mins * 60000UL;
+            if (!valveOffAt) valveOffAt = 1;
+        } else if (c == "off") {
+            ok = cmd1v(tid, sc, false);
+            valveOffAt = 0;
+        }
+    } else if (k == "door" || (k == "intercom" && c == "unlock")) {
+        ok = cmd1v(cfg.tid[devIndex("drzwi")], "switch_1", true);  // przekaźnik ma inching
+    } else if (k == "gate" && c == "toggle") {
+        gateMovingUntil = 0;
+        gateOpenBefore = -1;
+        if (cfg.gateCmd == 1) {
+            String gm = cfg.tid[devIndex("sw_gar")];
+            ok = cmd1v(gm, "switch_2", true);
+            if (ok) {
+                Lock l(dataMtx);
+                delayed.push_back({gm, "switch_2", false, millis() + 1000});
+            }
+        } else if (cfg.gateCmd == 2) {
+            ok = cmd1v(cfg.tid[devIndex("przycisk")], "switch_1", true);
+        } else {
+            ok = cmd1v(tid, "switch_1", true);
+        }
+        if (ok) {
+            JsonDocument s;
+            buildState(s);
+            gateOpenBefore = s["brama"]["open"] | false;
+            gateMovingUntil = millis() + 40000;
+            nextPollMs = millis() + 20000;  // sprawdź czujnik po 20 s
+        }
+    } else if (k == "intercom" && c == "live") {
+        JsonDocument d;
+        if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
+            url = d["result"]["url"] | "";
+            ok = url.length() > 0;
+        }
+    } else {
+        return "nieobsługiwana komenda";
+    }
+    return ok ? "" : (lastErr.length() ? lastErr : String("błąd"));
+}
+
+// ------------------------------------------------------------------ aktualizacja z GitHuba
+static volatile int updReq = 0;  // 1 sprawdź, 2 zainstaluj
+static String updState = "idle", updMsg, updLatestTag, updAssetUrl;
+static int updLatest = 0;
+static uint32_t updDone = 0, updTotal = 0;
+
+static void updCheck()
+{
+    updState = "checking";
+    String resp;
+    int st = 0;
+    std::vector<std::pair<String, String>> h = {{"User-Agent", "PanelDomu"}, {"Accept", "application/vnd.github+json"}};
+    if (!httpsReq("GET", "https://api.github.com/repos/" FW_REPO "/releases/latest", "", h, resp, st, 60000) || st != 200) {
+        updState = "error";
+        updMsg = "GitHub: brak odpowiedzi (HTTP " + String(st) + ")";
+        return;
+    }
+    JsonDocument filter;
+    filter["tag_name"] = true;
+    filter["assets"][0]["name"] = true;
+    filter["assets"][0]["browser_download_url"] = true;
+    JsonDocument d;
+    if (deserializeJson(d, resp, DeserializationOption::Filter(filter))) {
+        updState = "error";
+        updMsg = "GitHub: zła odpowiedź";
+        return;
+    }
+    updLatestTag = d["tag_name"] | "";
+    String t = updLatestTag;
+    while (t.length() && !isDigit(t[0])) t.remove(0, 1);
+    updLatest = t.toInt();
+    updAssetUrl = "";
+    for (JsonObject a : d["assets"].as<JsonArray>())
+        if (strcmp(a["name"] | "", FW_ASSET) == 0) updAssetUrl = a["browser_download_url"] | "";
+    updState = updLatest > FW_VERSION ? "available" : "uptodate";
+    updMsg = "";
+}
+
+static void updInstall()
+{
+    if (updAssetUrl.isEmpty()) updCheck();
+    if (updAssetUrl.isEmpty()) {
+        updState = "error";
+        updMsg = "W wydaniu brak pliku " FW_ASSET;
+        return;
+    }
+    updState = "downloading";
+    String url = updAssetUrl;
+    esp_http_client_handle_t h = nullptr;
+    int st = 0;
+    for (int hop = 0; hop < 6; hop++) {
+        esp_http_client_config_t c = {};
+        c.url = url.c_str();
+        c.crt_bundle_attach = esp_crt_bundle_attach;
+        c.timeout_ms = 20000;
+        c.buffer_size = 4096;
+        c.buffer_size_tx = 2048;
+        c.disable_auto_redirect = true;
+        c.user_agent = "PanelDomu";
+        h = esp_http_client_init(&c);
+        if (!h || esp_http_client_open(h, 0) != ESP_OK) {
+            if (h) esp_http_client_cleanup(h);
+            h = nullptr;
+            break;
+        }
+        int64_t len = esp_http_client_fetch_headers(h);
+        st = esp_http_client_get_status_code(h);
+        if (st >= 300 && st < 400) {
+            char* loc = nullptr;
+            esp_http_client_get_header(h, "Location", &loc);
+            url = loc ? String(loc) : String();
+            esp_http_client_close(h);
+            esp_http_client_cleanup(h);
+            h = nullptr;
+            if (url.isEmpty()) break;
+            continue;
+        }
+        updTotal = len > 0 ? (uint32_t)len : 0;
+        break;
+    }
+    if (!h || st != 200) {
+        if (h) {
+            esp_http_client_close(h);
+            esp_http_client_cleanup(h);
+        }
+        updState = "error";
+        updMsg = "Pobieranie nie powiodło się (HTTP " + String(st) + ")";
+        return;
+    }
+    if (!Update.begin(updTotal ? updTotal : UPDATE_SIZE_UNKNOWN)) {
+        updState = "error";
+        updMsg = "Za mało miejsca na aktualizację";
+        esp_http_client_close(h);
+        esp_http_client_cleanup(h);
+        return;
+    }
+    updDone = 0;
+    static uint8_t buf[2048];
+    int n;
+    while ((n = esp_http_client_read(h, (char*)buf, sizeof buf)) > 0) {
+        if (Update.write(buf, n) != (size_t)n) break;
+        updDone += n;
+    }
+    esp_http_client_close(h);
+    esp_http_client_cleanup(h);
+    if ((updTotal && updDone != updTotal) || !Update.end(true)) {
+        Update.abort();
+        updState = "error";
+        updMsg = "Aktualizacja przerwana – stara wersja zostaje";
+        return;
+    }
+    updState = "done";
+    updMsg = "Zainstalowano, restart…";
+    delay(1500);
+    ESP.restart();
+}
+
+// ------------------------------------------------------------------ zadanie w tle: chmura Tuya + aktualizacje
+static bool isNight()
+{
+    if (!timeValid()) return false;
+    time_t t = time(nullptr);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    return tm.tm_hour >= 23 || tm.tm_hour < 6;
+}
+
+static void bgTask(void*)
+{
+    uint32_t lastUpdCheck = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(250));
+        if (updReq) {
+            int r = updReq;
+            updReq = 0;
+            if (r == 2) updInstall();
+            else updCheck();
+        }
+        if (WiFi.status() != WL_CONNECTED) continue;
+        uint32_t now = millis();
+        // opóźnione wyłączenia
+        std::vector<Delayed> due;
+        {
+            Lock l(dataMtx);
+            for (size_t i = 0; i < delayed.size();) {
+                if ((int32_t)(now - delayed[i].at) >= 0) {
+                    due.push_back(delayed[i]);
+                    delayed.erase(delayed.begin() + i);
+                } else {
+                    i++;
+                }
+            }
+        }
+        for (auto& d : due) cmd1v(d.tid, d.code.c_str(), d.val);
+        // zawór: wyłącz po czasie, jeśli urządzenie samo nie ma odliczania
+        if (valveOffAt && (int32_t)(now - valveOffAt) >= 0) {
+            valveOffAt = 0;
+            int vi = devIndex("podl");
+            JsonDocument snap;
+            {
+                Lock l(dataMtx);
+                snap.set(raw[cfg.tid[vi]]);
+            }
+            const char* sc = "switch";
+            firstOf(snap.as<JsonObjectConst>(), {"switch", "switch_1"}, &sc);
+            cmd1v(cfg.tid[vi], sc, false);
+        }
+        if (!lastPollMs || (int32_t)(now - nextPollMs) >= 0) {
+            uint32_t iv = (isNight() ? cfg.pollNight : cfg.pollDay) * 1000UL;
+            nextPollMs = now + iv;
+            pollStatus();
+            if (!lastOnlineMs || now - lastOnlineMs > 30UL * 60000UL) pollOnline();
+        }
+        if (timeValid() && (!lastUpdCheck || now - lastUpdCheck > 24UL * 3600000UL) && now > 120000) {
+            lastUpdCheck = now;
+            updCheck();
+        }
+        if (usageCount != usageSaved && now % 600000 < 300) saveUsage();
+    }
+}
+
+// ------------------------------------------------------------------ serwer WWW
+static bool apMode = false;
+
+static void sendJson(JsonDocument& d, int code = 200)
+{
+    String s;
+    serializeJson(d, s);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(code, "application/json", s);
+}
+
+static void routes()
+{
+    server.on("/", HTTP_GET, [] {
+        if (apMode && WiFi.status() != WL_CONNECTED) {
+            server.sendHeader("Location", "/setup");
+            server.send(302);
+            return;
+        }
+        server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+    });
+    server.on("/setup", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", SETUP_HTML); });
+
+    server.on("/api/state", HTTP_GET, [] {
+        JsonDocument d;
+        buildState(d);
+        sendJson(d);
+    });
+
+    server.on("/api/cmd", HTTP_POST, [] {
+        JsonDocument in, out;
+        if (deserializeJson(in, server.arg("plain"))) {
+            out["error"] = "zły JSON";
+            sendJson(out, 400);
+            return;
+        }
+        String url;
+        String err = handleCommand(in["id"] | "", in["cmd"] | "", in["val"], url);
+        out["ok"] = err.isEmpty();
+        if (err.length()) out["error"] = err;
+        if (url.length()) out["url"] = url;
+        sendJson(out, err.isEmpty() ? 200 : 502);
+    });
+
+    server.on("/api/layout", HTTP_GET, [] {
+        File f = LittleFS.open("/layout.json", "r");
+        if (!f) {
+            server.send(200, "application/json", "{}");
+            return;
+        }
+        server.streamFile(f, "application/json");
+        f.close();
+    });
+    server.on("/api/layout", HTTP_POST, [] {
+        JsonDocument d;
+        if (deserializeJson(d, server.arg("plain")) || !d.is<JsonObject>()) {
+            server.send(400, "application/json", "{\"ok\":false}");
+            return;
+        }
+        File f = LittleFS.open("/layout.json", "w");
+        if (f) {
+            serializeJson(d, f);
+            f.close();
+        }
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
+
+    server.on("/api/config", HTTP_GET, [] {
+        JsonDocument d;
+        {
+            Lock l(dataMtx);
+            d["version"] = FW_VERSION;
+            d["asset"] = FW_ASSET;
+            d["ssid"] = cfg.ssid;
+            d["has_pass"] = cfg.pass.length() > 0;
+            d["cid"] = cfg.cid;
+            d["has_secret"] = cfg.secret.length() > 0;
+            d["host"] = cfg.host;
+            d["poll_day"] = cfg.pollDay;
+            d["poll_night"] = cfg.pollNight;
+            d["gate_cmd"] = cfg.gateCmd;
+            d["cover_inv"] = cfg.coverInv;
+            d["gate_inv"] = cfg.gateInv;
+            d["ip"] = WiFi.localIP().toString();
+            d["rssi"] = WiFi.RSSI();
+            d["ap"] = apMode;
+            d["time_ok"] = timeValid();
+            d["token_ok"] = token.length() > 0;
+            d["poll_ok"] = pollOk;
+            d["last_poll_s"] = lastPollMs ? (millis() - lastPollMs) / 1000 : -1;
+            d["next_poll_s"] = (int32_t)(nextPollMs - millis()) / 1000;
+            d["error"] = lastErr;
+            d["usage"] = usageCount;
+            d["usage_month"] = usageMonth;
+            d["uptime_s"] = millis() / 1000;
+            d["heap"] = ESP.getFreeHeap();
+            JsonArray a = d["devices"].to<JsonArray>();
+            for (int i = 0; i < NDEV; i++) {
+                JsonObject o = a.add<JsonObject>();
+                o["id"] = PDEVS[i].id;
+                o["kind"] = PDEVS[i].kind;
+                o["tid"] = cfg.tid[i];
+                auto on = online.find(cfg.tid[i]);
+                if (on != online.end()) o["online"] = on->second;
+                o["codes"] = raw[cfg.tid[i]].size();
+            }
+        }
+        sendJson(d);
+    });
+
+    server.on("/api/config", HTTP_POST, [] {
+        JsonDocument in;
+        if (deserializeJson(in, server.arg("plain"))) {
+            server.send(400, "application/json", "{\"ok\":false}");
+            return;
+        }
+        bool wifiChanged = false;
+        {
+            Lock l(dataMtx);
+            if (in["ssid"].is<const char*>()) {
+                String s = in["ssid"].as<String>();
+                s.trim();
+                if (s != cfg.ssid) wifiChanged = true;
+                cfg.ssid = s;
+            }
+            if (in["pass"].is<const char*>() && strlen(in["pass"]) > 0) {
+                cfg.pass = in["pass"].as<String>();
+                wifiChanged = true;
+            }
+            if (in["cid"].is<const char*>()) {
+                String s = in["cid"].as<String>();
+                s.trim();
+                if (s != cfg.cid) token = "";
+                cfg.cid = s;
+            }
+            if (in["secret"].is<const char*>() && strlen(in["secret"]) > 0) {
+                cfg.secret = in["secret"].as<String>();
+                cfg.secret.trim();
+                token = "";
+            }
+            if (in["host"].is<const char*>()) {
+                cfg.host = in["host"].as<String>();
+                token = "";
+            }
+            if (!in["poll_day"].isNull()) cfg.pollDay = constrain(in["poll_day"].as<int>(), 30, 3600);
+            if (!in["poll_night"].isNull()) cfg.pollNight = constrain(in["poll_night"].as<int>(), 30, 7200);
+            if (!in["gate_cmd"].isNull()) cfg.gateCmd = constrain(in["gate_cmd"].as<int>(), 0, 2);
+            if (!in["cover_inv"].isNull()) cfg.coverInv = in["cover_inv"].as<bool>();
+            if (!in["gate_inv"].isNull()) cfg.gateInv = in["gate_inv"].as<bool>();
+            for (int i = 0; i < NDEV; i++) {
+                const char* t = in["tid"][PDEVS[i].id] | (const char*)nullptr;
+                if (t) {
+                    cfg.tid[i] = t;
+                    cfg.tid[i].trim();
+                }
+            }
+            saveCfg();
+        }
+        nextPollMs = millis();  // odśwież od razu
+        server.send(200, "application/json", wifiChanged ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true}");
+        if (wifiChanged) {
+            delay(800);
+            ESP.restart();
+        }
+    });
+
+    server.on("/api/raw", HTTP_GET, [] {
+        JsonDocument d;
+        {
+            Lock l(dataMtx);
+            d["status"] = raw;
+            for (auto& p : online) d["online"][p.first] = p.second;
+        }
+        sendJson(d);
+    });
+
+    server.on("/api/refresh", HTTP_POST, [] {
+        nextPollMs = millis();
+        lastOnlineMs = 0;
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
+
+    server.on("/api/update", HTTP_GET, [] {
+        JsonDocument d;
+        d["version"] = FW_VERSION;
+        d["asset"] = FW_ASSET;
+        d["state"] = updState;
+        d["message"] = updMsg;
+        d["latest"] = updLatest;
+        d["latest_tag"] = updLatestTag;
+        d["available"] = updLatest > FW_VERSION;
+        d["done"] = updDone;
+        d["total"] = updTotal;
+        sendJson(d);
+    });
+    server.on("/api/update/check", HTTP_POST, [] {
+        updReq = 1;
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
+    server.on("/api/update/install", HTTP_POST, [] {
+        updReq = 2;
+        server.send(200, "application/json", "{\"ok\":true}");
+    });
+    server.on("/api/restart", HTTP_POST, [] {
+        server.send(200, "application/json", "{\"ok\":true}");
+        delay(500);
+        ESP.restart();
+    });
+
+    server.onNotFound([] {
+        if (apMode) {  // portal konfiguracyjny
+            server.sendHeader("Location", "http://192.168.4.1/setup");
+            server.send(302);
+            return;
+        }
+        server.send(404, "text/plain", "Nie ma takiej strony");
+    });
+}
+
+// ------------------------------------------------------------------ start
+static void startAP()
+{
+    apMode = true;
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.softAP("PanelDomu", "paneldomu");
+    Serial.println("Tryb konfiguracji: Wi-Fi PanelDomu / haslo paneldomu, http://192.168.4.1/setup");
+}
+
+void setup()
+{
+    Serial.begin(115200);
+    delay(300);
+    Serial.printf("\nPanelDomu v%d\n", FW_VERSION);
+    dataMtx = xSemaphoreCreateMutex();
+    tuyaMtx = xSemaphoreCreateMutex();
+    if (!LittleFS.begin(true)) Serial.println("LittleFS: blad");
+    loadCfg();
+    loadUsage();
+
+    WiFi.persistent(false);
+    WiFi.setHostname("paneldomu");
+    if (cfg.ssid.length()) {
+        WiFi.mode(WIFI_STA);
+        WiFi.setAutoReconnect(true);
+        WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
+        uint32_t t0 = millis();
+        while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) delay(250);
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.print("Wi-Fi OK, IP: ");
+        Serial.println(WiFi.localIP());
+    } else {
+        startAP();
+    }
+    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.cloudflare.com", "time.google.com");
+    MDNS.begin("paneldomu");
+    MDNS.addService("http", "tcp", 80);
+    routes();
+    server.begin();
+    xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
+}
+
+void loop()
+{
+    server.handleClient();
+    static uint32_t lastWifi = 0;
+    uint32_t now = millis();
+    if (now - lastWifi > 10000) {
+        lastWifi = now;
+        if (apMode && WiFi.status() == WL_CONNECTED && now > 300000) {  // po 5 min zamknij sieć konfiguracyjną
+            WiFi.softAPdisconnect(true);
+            WiFi.mode(WIFI_STA);
+            apMode = false;
+        }
+        if (!apMode && cfg.ssid.length() && WiFi.status() != WL_CONNECTED) WiFi.reconnect();
+    }
+    delay(2);
+}

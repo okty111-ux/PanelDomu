@@ -1,0 +1,69 @@
+# Buduje firmware PanelDomu.
+#  - każdy push do main: sama kompilacja (sprawdzenie),
+#  - Akcje → "Wydanie PanelDomu" → Uruchom z numerem wersji: kompilacja + wydanie na GitHubie
+#    (z tego wydania ESP32 sam pobiera aktualizację).
+name: Wydanie PanelDomu
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Numer wersji (np. 1)'
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wersja
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then V="${{ github.event.inputs.version }}";
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}";
+          else V=0; fi
+          echo "V=$V" >> $GITHUB_ENV
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini') }}
+      - name: Kompilacja
+        run: |
+          pip install -U platformio esptool
+          set -o pipefail
+          PLATFORMIO_BUILD_FLAGS="-DFW_VERSION=$V" pio run -e esp32c3 -e esp32dev 2>&1 | tee build.log
+      - name: Pliki
+        run: |
+          mkdir out
+          BA=$(find ~/.platformio/packages/framework-arduinoespressif32 -name boot_app0.bin | head -1)
+          cp .pio/build/esp32c3/firmware.bin out/paneldomu-esp32c3.bin
+          cp .pio/build/esp32dev/firmware.bin out/paneldomu-esp32dev.bin
+          python -m esptool --chip esp32c3 merge_bin -o out/paneldomu-esp32c3-pelny.bin \
+            0x0 .pio/build/esp32c3/bootloader.bin 0x8000 .pio/build/esp32c3/partitions.bin 0xe000 "$BA" 0x10000 .pio/build/esp32c3/firmware.bin
+          python -m esptool --chip esp32 merge_bin -o out/paneldomu-esp32dev-pelny.bin \
+            0x1000 .pio/build/esp32dev/bootloader.bin 0x8000 .pio/build/esp32dev/partitions.bin 0xe000 "$BA" 0x10000 .pio/build/esp32dev/firmware.bin
+          (cd out && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with: { name: firmware, path: out/ }
+      - name: Wydanie
+        if: env.V != '0'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          TAG="v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" out/* --clobber
+          else gh release create "$TAG" out/* --title "PanelDomu v$V" --latest --notes "Pierwsze wgranie: plik *-pelny.bin pod adres 0x0. Aktualizacje: ESP32 pobiera sam plik paneldomu-esp32c3.bin (Ustawienia → Aktualizacja z GitHuba)."; fi
+      - name: Log błędu do gałęzi ci-log
+        if: failure()
+        run: |
+          git config user.name ci; git config user.email ci@localhost
+          cp build.log /tmp/build.log 2>/dev/null || echo "brak logu" > /tmp/build.log
+          git checkout --orphan ci-log
+          git rm -rf --cached . >/dev/null
+          cp /tmp/build.log build.log
+          git add build.log
+          git commit -m "build log $GITHUB_RUN_NUMBER"
+          git push -f origin ci-log
