@@ -1,7 +1,7 @@
 # Buduje firmware PanelDomu.
-#  - każdy push do main: sama kompilacja (sprawdzenie),
-#  - Akcje → "Wydanie PanelDomu" → Uruchom z numerem wersji: kompilacja + wydanie na GitHubie
-#    (z tego wydania ESP32 sam pobiera aktualizację).
+#  - każdy push do main: kompilacja + wydanie o numerze z pliku VERSION (np. v2),
+#  - albo Akcje → "Wydanie PanelDomu" → Uruchom z numerem wersji.
+#  Z najnowszego wydania ESP32 sam pobiera aktualizację.
 name: Wydanie PanelDomu
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
         run: |
           if [ -n "${{ github.event.inputs.version }}" ]; then V="${{ github.event.inputs.version }}";
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}";
-          else V=0; fi
+          else V=$(tr -dc '0-9' < VERSION); fi
           echo "V=$V" >> $GITHUB_ENV
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }

@@ -12,7 +12,7 @@ wideodomofon, temperatura i wilgotność (salon, garaż, sypialnia, biuro), podl
 ruch i światło w garderobie.
 
 ## Pierwsze uruchomienie
-1. Akcje → **Wydanie PanelDomu** → *Run workflow* → numer wersji `1`.
+1. Wydanie powstaje samo po każdej zmianie w `main` (numer z pliku `VERSION`).
 2. Z wydania pobierz `paneldomu-esp32c3-pelny.bin` i wgraj go pod adres **0x0**
    (np. https://espressif.github.io/esptool-js/ w Chrome na komputerze, płytka przez USB).
 3. ESP32 wystawi sieć **PanelDomu** (hasło `paneldomu`). Połącz się i otwórz `192.168.4.1/setup`.
