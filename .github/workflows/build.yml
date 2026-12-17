@@ -54,8 +54,9 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           TAG="v$V"
-          if gh release view "$TAG" >/dev/null 2>&1; then gh release upload "$TAG" out/* --clobber
-          else gh release create "$TAG" out/* --title "PanelDomu v$V" --latest --notes "Pierwsze wgranie: plik *-pelny.bin pod adres 0x0. Aktualizacje: ESP32 pobiera sam plik paneldomu-esp32c3.bin (Ustawienia → Aktualizacja z GitHuba)."; fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PanelDomu v$V" --notes "Pierwsze wgranie: plik *-pelny.bin pod adres 0x0. Aktualizacje: ESP32 pobiera sam plik paneldomu-esp32c3.bin (Ustawienia → Aktualizacja z GitHuba)."
+          for i in 1 2 3; do gh release upload "$TAG" out/* --clobber && break; sleep 10; done
+          gh release edit "$TAG" --draft=false --latest
       - name: Log błędu do gałęzi ci-log
         if: failure()
         run: |
