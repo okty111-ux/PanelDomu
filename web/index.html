@@ -294,6 +294,22 @@ function color(d,s){
 }
 function tcol(t){ return t<16?'#3d7ad6':(t<19?'#2f9e8f':(t<24?'#3a9a4a':(t<27?'#d98c2b':'#d9534f'))); }
 
+/* animacje ikon (SMIL – działa też w starym Chrome) */
+function A(par,tag,at){ at.repeatCount='indefinite'; return el(tag,at,par); }
+function anim8(g,wr,d,s){
+ if(s.offline) return;
+ var on=s.on;
+ if(d.t==='fan'&&on) A(wr,'animateTransform',{attributeName:'transform',type:'rotate',from:'0',to:'360',dur:'1.1s'});
+ else if((d.t==='light'||d.t==='led')&&on){ var c=el('circle',{r:40,fill:'none',stroke:'#ffd27a','stroke-width':4},g); g.insertBefore(c,g.firstChild);
+  A(c,'animate',{attributeName:'r',values:'40;62',dur:'1.8s'}); A(c,'animate',{attributeName:'opacity',values:'.8;0',dur:'1.8s'}); }
+ else if((d.t==='motion'||d.t==='presence')&&on){ for(var k=0;k<2;k++){ var r=el('circle',{r:40,fill:'none',stroke:'#ff8a80','stroke-width':4},g); g.insertBefore(r,g.firstChild);
+  A(r,'animate',{attributeName:'r',values:'40;75',dur:'1.4s',begin:(k*0.7)+'s'}); A(r,'animate',{attributeName:'opacity',values:'.9;0',dur:'1.4s',begin:(k*0.7)+'s'}); } }
+ else if(d.t==='valve'&&on) A(wr,'animateTransform',{attributeName:'transform',type:'translate',values:'0 -4;0 5;0 -4',dur:'1s'});
+ else if(d.t==='gate'&&s.moving){ A(wr,'animateTransform',{attributeName:'transform',type:'translate',values:'0 4;0 -4;0 4',dur:'1.2s'}); A(g.firstChild,'animate',{attributeName:'opacity',values:'1;.45;1',dur:'1s'}); }
+ else if(d.t==='door'&&s.open) A(wr,'animateTransform',{attributeName:'transform',type:'scale',values:'1;1.12;1',dur:'.8s'});
+ else if(d.t==='intercom'&&s.ring) A(wr,'animateTransform',{attributeName:'transform',type:'rotate',values:'0;-14;14;-14;14;0;0',dur:'1s'});
+ else if(d.t==='cover'&&s._a) A(wr,'animateTransform',{attributeName:'transform',type:'translate',values:'0 -3;0 3;0 -3',dur:'.6s'});
+}
 function drawDevs(){
  for(var f=0;f<2;f++){ var g=$('d'+f); while(g.firstChild) g.removeChild(g.firstChild); var gl=$('gl'+f); while(gl.firstChild) gl.removeChild(gl.firstChild); }
  for(var q=0;q<DEVS.length;q++){ var dq=DEVS[q], sq=ST[dq.st||dq.id]||{}; if((dq.t==='light'||dq.t==='led')&&sq.on&&!sq.offline){ var pq=POS[dq.id]||[dq.x,dq.y]; el('circle',{cx:mx(pq[0]),cy:pq[1],r:dq.t==='led'?260:220,fill:'url(#glow'+dq.f+')'},$('gl'+dq.f)); } }
@@ -308,7 +324,7 @@ function drawDevs(){
    if(d.t==='th'){ var h=el('text',{x:0,y:27,'class':'sub'},g); h.textContent=(s.h!=null?Math.round(s.h):'--')+'%'; }
   } else {
    el('circle',{r:40,'class':'bg',fill:color(d,s)},g);
-   var ig=el('g',{transform:'scale(2.1)'},g); icon(ig,d.t,s);
+   var wr=el('g',{},g), ig=el('g',{transform:'scale(2.1)'},wr); icon(ig,d.t,s); anim8(g,wr,d,s);
    if(d.t==='cover'){ var tx=el('text',{x:0,y:66,'class':'sub'},g); tx.textContent=Math.round(s.pos)+'%'; }
    if(d.t==='valve'&&s.on&&s.left){ var tv=el('text',{x:0,y:66,'class':'sub'},g); tv.textContent=s.left+' min'; }
   }
@@ -396,14 +412,14 @@ function cmd(id,c,v){
 
  drawDevs();
 }
-function anim(id,to){ var s=ST[id]; clearInterval(s._a); s._a=setInterval(function(){ var d=to-s.pos; if(Math.abs(d)<=2){ s.pos=to; clearInterval(s._a); } else s.pos+=d>0?2:-2; drawDevs(); },80); }
+function anim(id,to){ var s=ST[id]; clearInterval(s._a); s._a=setInterval(function(){ var d=to-s.pos; if(Math.abs(d)<=2){ s.pos=to; clearInterval(s._a); s._a=0; } else s.pos+=d>0?2:-2; drawDevs(); },80); }
 
 /* ===== Odpytywanie ESP32 ===== */
-var everOk=false;
+var everOk=false, lastJs='';
 var ringShown=false;
 function checkRing(){ var r=ST.domofon&&ST.domofon.ring; if(r&&!ringShown&&!EDIT){ ringShown=true; openPop('domofon'); } if(!r) ringShown=false; }
 function poll(){
- xhr('GET','api/state',null,function(j){ everOk=true; DEMO=false; $('demo').style.display='none'; for(var k in j) ST[k]=j[k]; if(!dragging) drawDevs(); checkRing(); },
+ xhr('GET','api/state',null,function(j){ everOk=true; DEMO=false; $('demo').style.display='none'; var js=JSON.stringify(j); if(js===lastJs) return; lastJs=js; for(var k in j) ST[k]=j[k]; if(!dragging) drawDevs(); checkRing(); },
   function(){ if(!everOk){ DEMO=true; $('demo').style.display='inline'; } });
 }
 
