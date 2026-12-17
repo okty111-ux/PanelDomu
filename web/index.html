@@ -149,7 +149,7 @@ var PLANS = [
    [[885,1262],[885,1295]], [[885,1405],[885,1525],[905,1525]], [[1015,1525],[1195,1525]],
    [[755,1525],[885,1525]], [[755,1525],[755,1745]], [[755,1840],[755,2050]], [[465,1716],[755,1716]]
   ],
-  stairs:{x:630,y:1122,w:395,h:136,n:12},
+  stairs:{x:630,y:1122,w:395,h:136,n:12, extra:[470,1122,160,136], win:1},
   furn:[
    ['bed',870,590,115,250],['desk',690,540,140,60],['chair',735,610,50,50],
    ['wardrobe',1000,715,85,235],['desk',1130,540,190,65],['chair',1200,615,55,55],
@@ -248,7 +248,8 @@ function drawPlan(i){
  el('rect',{x:sx,y:st.y,width:st.w,height:st.h,'class':'stair'},g);
  for(j=1;j<st.n;j++){ var xx=sx+st.w*j/st.n; el('line',{x1:xx,y1:st.y,x2:xx,y2:st.y+st.h,'class':'stair'},g); }
  if(st.extra){ var e=st.extra, ex=MIRROR?mx(e[0]+e[2]):e[0]; el('rect',{x:ex,y:e[1],width:e[2],height:e[3],'class':'stair'},g);
-  for(j=1;j<4;j++) el('line',{x1:ex,y1:e[1]+e[3]*j/4,x2:ex+e[2],y2:e[1]+e[3]*j/4,'class':'stair'},g); }
+  if(st.win){ /* podest – bez stopni */ }
+  else for(j=1;j<4;j++) el('line',{x1:ex,y1:e[1]+e[3]*j/4,x2:ex+e[2],y2:e[1]+e[3]*j/4,'class':'stair'},g); }
  for(k=0;k<P.iw.length;k++) el('polyline',{points:pts(P.iw[k]),'class':'iw'},g);
  for(k=0;k<P.walls.length;k++) el('polyline',{points:pts(P.walls[k]),'class':'wall'},g);
  var W=P.windows||[]; for(k=0;k<W.length;k++){ var w=W[k];
