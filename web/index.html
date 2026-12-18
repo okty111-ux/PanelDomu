@@ -39,6 +39,8 @@ html,body{margin:0;height:100%;background:#12151b;color:#e6e9ef;font-family:Robo
 .thin{stroke:rgba(0,0,0,.35);stroke-width:2;fill:none}
 .bed{fill:#d8d2c8;stroke:#8f877b;stroke-width:3}.pil{fill:#f4f1ec;stroke:#bdb6aa;stroke-width:2}.duv{fill:#7d93ad;stroke:#5c6f86;stroke-width:3}
 .ward{fill:#7b654f;stroke:#4f3f30;stroke-width:3}
+.rug2{fill:url(#rugp0);opacity:.9}.tv{fill:#111;stroke:#000;stroke-width:2}.cab{fill:#5e6166;stroke:#3a3c40;stroke-width:3}.shelfw{fill:#eeeeea;stroke:#b5b5ad;stroke-width:3}.lime{stroke:#b9d532;stroke-width:5}
+.ledl{fill:none;stroke:#eaf6ff;stroke-width:4;stroke-linejoin:miter;opacity:.75}
 .car{fill:#9aa3ad;stroke:#5d646c;stroke-width:4}.glass{fill:#2c3a48}.roof{fill:#8a939d}
 .rarea{fill:#454d5b;font-size:22px;text-anchor:middle}
 .win{stroke:#e4dfd6;stroke-width:22}
@@ -107,7 +109,7 @@ var PLANS = [
    {f:'tile', p:[[1030,505],[1365,505],[1365,925],[1030,925]]},
    {f:'tile2', p:[[1140,925],[1300,925],[1300,1062],[1140,1062]]},
    {f:'stone', p:[[1300,1062],[1365,1062],[1365,1425],[1145,1425],[1145,1240],[992,1240],[992,1123],[1020,1123],[1125,1067],[1140,1062]]},
-   {f:'conc', p:[[490,1240],[1145,1240],[1145,2000],[490,2000]]},
+   {f:'gtile', p:[[490,1240],[1145,1240],[1145,2000],[490,2000]]},
    {f:'grass', p:[[420,440],[1400,440],[1400,505],[420,505]]}
   ],
   walls:[
@@ -120,11 +122,12 @@ var PLANS = [
   ],
   stairs:{x:515,y:1080,w:395,h:135,n:12, extra:[515,980,115,100]},
   gate:[[520,2000],[1140,2000]],
+  ledlines:[[[540,1300],[700,1400],[900,1330],[1090,1420]],[[700,1400],[640,1600],[820,1700],[900,1330]],[[820,1700],[1060,1640],[1090,1420]],[[640,1600],[560,1820],[760,1900],[820,1700]],[[760,1900],[1060,1880],[1060,1640]]],
   furn:[
    ['sofa',820,610,120,260],['sofa',650,965,260,85,1],['table',675,690,85,130],['rug',640,640,330,300],
    ['dining',1040,585,120,140],['counter',1290,560,70,360],['sink',1305,640,45,60],['hob',1300,840,55,60],['island',1045,835,150,75],
    ['wc',1250,965,40,55],['basin',1150,945,45,35],
-   ['car',700,1330,235,585]
+   ['car',720,1330,235,585],['cab',495,1560,70,230],['shelfw',495,1810,60,180]
   ],
   windows:[[500,505,640,505],[655,505,980,505],[1122,505,1255,505]],
   doors:[ {h:[1205,1425],e:[1330,1425],s:-1}, {h:[1265,1062],e:[1158,1062]} ],
@@ -134,7 +137,7 @@ var PLANS = [
   rooms:[
    {f:'wood2', p:[[993,980],[1365,980],[1365,1440],[1195,1440],[1195,1525],[885,1525],[885,1262],[465,1262],[465,1115],[993,1115]]},
    {f:'wood', p:[[465,515],[993,515],[993,1115],[465,1115]]},
-   {f:'wood', p:[[993,515],[1365,515],[1365,980],[993,980]]},
+   {f:'lam', p:[[993,515],[1365,515],[1365,980],[993,980]]},
    {f:'tile2', p:[[465,1262],[885,1262],[885,1525],[755,1525],[755,1716],[465,1716]]},
    {f:'wood2', p:[[465,1716],[755,1716],[755,2050],[465,2050]]},
    {f:'wood', p:[[755,1525],[1195,1525],[1195,2050],[755,2050]]}
@@ -152,7 +155,7 @@ var PLANS = [
   stairs:{x:630,y:1122,w:395,h:136,n:12, extra:[470,1122,160,136], win:1},
   furn:[
    ['bed',870,590,115,250],['desk',690,540,140,60],['chair',735,610,50,50],
-   ['wardrobe',1000,715,85,235],['desk',1130,540,190,65],['chair',1200,615,55,55],
+   ['rug2',1075,650,210,280],['desk',1170,522,190,62],['desk',1298,522,62,200],['chair',1215,615,55,55],['tv',1352,720,10,150],['shelfw',1000,600,58,370],['desk',1275,885,85,85],['p3d',1290,895,55,55],
    ['bed2',880,1680,260,220],['night',835,1690,40,45],['night',1145,1690,40,45],
    ['tub',480,1615,250,90],['basin',480,1430,70,55],['wc',820,1440,40,55],['shower',480,1275,150,100],
    ['shelf',470,1725,45,315],['shelf',700,1725,45,110],['shelf',515,2000,185,45]
@@ -216,6 +219,9 @@ function defs(s,i){
  p=pat('tile2',40,40); el('rect',{width:40,height:40,fill:'#8c949b'},p); el('path',{d:'M0 0H40M0 0V40',stroke:'#737b82','stroke-width':2},p);
  p=pat('stone',90,90); el('rect',{width:90,height:90,fill:'#77736c'},p); el('path',{d:'M0 0H90M0 0V90',stroke:'#625e58','stroke-width':2},p);
  p=pat('conc',120,120); el('rect',{width:120,height:120,fill:'#4b4e52'},p); el('circle',{cx:30,cy:40,r:2,fill:'#55585c'},p); el('circle',{cx:85,cy:95,r:2.5,fill:'#44474b'},p); el('circle',{cx:95,cy:20,r:1.5,fill:'#57595d'},p);
+ p=pat('lam',180,24); el('rect',{width:180,height:24,fill:'#8e8b86'},p); el('rect',{y:23,width:180,height:1.5,fill:'#7a7772'},p); el('rect',{x:110,width:1.5,height:24,fill:'#7d7a75'},p); el('rect',{y:8,width:180,height:3,fill:'#97948f'},p);
+ p=pat('gtile',160,80); el('rect',{width:160,height:80,fill:'#3c3f43'},p); el('path',{d:'M0 0H160M0 0V80',stroke:'#2e3134','stroke-width':2},p);
+ p=pat('rugp',70,70); el('rect',{width:70,height:70,fill:'#77736f'},p); el('path',{d:'M0 35L35 0L70 35L35 70Z',fill:'none',stroke:'#3f3d3b','stroke-width':5},p);
  p=pat('grass',30,30); el('rect',{width:30,height:30,fill:'#2f4a2c'},p); el('path',{d:'M5 25l3-8M18 12l2-7M24 28l2-6',stroke:'#3a5a35','stroke-width':2},p);
  var rg=el('radialGradient',{id:'glow'+i},d); el('stop',{offset:'0','stop-color':'#ffd27a','stop-opacity':'.55'},rg); el('stop',{offset:'1','stop-color':'#ffd27a','stop-opacity':'0'},rg);
 }
@@ -238,6 +244,11 @@ function furn(g,f){
  else if(t==='night'||t==='desk'){ R(x,y,w,h,4,'wood'); }
  else if(t==='chair'){ R(x,y,w,h,12,'fu2'); }
  else if(t==='wardrobe'||t==='shelf'){ R(x,y,w,h,2,'ward'); var n=Math.floor(Math.max(w,h)/30); for(var q=1;q<n;q++){ if(h>w) el('line',{x1:x,y1:y+q*h/n,x2:x+w,y2:y+q*h/n,'class':'thin'},g); else el('line',{x1:x+q*w/n,y1:y,x2:x+q*w/n,y2:y+h,'class':'thin'},g);} }
+ else if(t==='rug2'){ R(x,y,w,h,4,'rug2'); }
+ else if(t==='tv'){ R(x,y,w,h,2,'tv'); }
+ else if(t==='p3d'){ R(x,y,w,h,4,'tv'); R(x+12,y+12,w-24,h-24,2,'fu2'); }
+ else if(t==='cab'){ R(x,y,w,h,3,'cab'); el('line',{x1:x,y1:y+h/2,x2:x+w,y2:y+h/2,'class':'thin'},g); }
+ else if(t==='shelfw'){ R(x,y,w,h,2,'shelfw'); var m=Math.floor(Math.max(w,h)/45); for(var z=1;z<m;z++){ if(h>w) el('line',{x1:x,y1:y+z*h/m,x2:x+w,y2:y+z*h/m,'class':'lime'},g); else el('line',{x1:x+z*w/m,y1:y,x2:x+z*w/m,y2:y+h,'class':'lime'},g);} }
  else if(t==='car'){ R(x,y,w,h,60,'car'); R(x+22,y+150,w-44,95,20,'glass'); R(x+28,y+h-130,w-56,70,18,'glass'); R(x+20,y+250,w-40,h-390,16,'roof'); R(x-12,y+120,14,30,4,'car'); R(x+w-2,y+120,14,30,4,'car'); }
 }
 function drawPlan(i){
@@ -313,7 +324,8 @@ function anim8(g,wr,d,s){
 }
 function drawDevs(){
  for(var f=0;f<2;f++){ var g=$('d'+f); while(g.firstChild) g.removeChild(g.firstChild); var gl=$('gl'+f); while(gl.firstChild) gl.removeChild(gl.firstChild); }
- for(var q=0;q<DEVS.length;q++){ var dq=DEVS[q], sq=ST[dq.st||dq.id]||{}; if((dq.t==='light'||dq.t==='led')&&sq.on&&!sq.offline){ var pq=POS[dq.id]||[dq.x,dq.y]; el('circle',{cx:mx(pq[0]),cy:pq[1],r:dq.t==='led'?260:220,fill:'url(#glow'+dq.f+')'},$('gl'+dq.f)); } }
+ for(var q=0;q<DEVS.length;q++){ var dq=DEVS[q], sq=ST[dq.st||dq.id]||{}; if((dq.t==='light'||dq.t==='led')&&sq.on&&!sq.offline){ var pq=POS[dq.id]||[dq.x,dq.y]; el('circle',{cx:mx(pq[0]),cy:pq[1],r:dq.t==='led'?260:220,fill:'url(#glow'+dq.f+')'},$('gl'+dq.f));
+   if(dq.id==='led_gar'){ var LL=PLANS[0].ledlines||[]; for(var li=0;li<LL.length;li++) el('polyline',{points:pts(LL[li]),'class':'ledl'},$('gl0')); } } }
  for(var i=0;i<DEVS.length;i++){
   var d=DEVS[i], s=ST[d.st||d.id]||{}, p=POS[d.id]||[d.x,d.y];
   var g=el('g',{'class':'dev'+((SEL===d.id||(SEL&&devById(SEL)&&(devById(SEL).st||SEL)===(d.st||d.id)))?' sel':''),transform:'translate('+mx(p[0])+','+p[1]+')'},$('d'+d.f));
