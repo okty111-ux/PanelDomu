@@ -58,6 +58,11 @@ footer{color:#5f6878;text-align:center;font-size:12px;margin:20px 0}
 <label><input type="checkbox" id="gateInv">Odwróć stan czujnika bramy</label>
 <button onclick="saveTuya()">Zapisz</button></div>
 
+<div class="card"><h2>Energia z Fusion</h2>
+<label>Adres Fusion (OpenDTU) w sieci domowej</label><input id="fus" placeholder="192.168.0.222">
+<div class="hint">Panel co 30 s pobiera z Fusion produkcję PV (Hoymiles + SolarEdge) oraz pobór i oddanie do sieci z Energa Mój Licznik. To zapytania lokalne – nie liczą się do limitu Tuya.</div>
+<button onclick="saveFus()">Zapisz</button></div>
+
 <div class="card"><h2>Urządzenia na rzucie</h2>
 <table><thead><tr><th>Na rzucie</th><th>Device ID z Tuya</th><th>Stan</th></tr></thead><tbody id="devs"></tbody></table>
 <button onclick="saveDevs()">Zapisz przypisania</button>
@@ -87,11 +92,12 @@ function load(){xhr('GET','api/config',null,function(c){
  h+=kv('Chmura Tuya',c.poll_ok?'połączono':(c.token_ok?'token OK, brak danych':'brak połączenia'),c.poll_ok?'ok':'bad');
  if(c.error)h+=kv('Ostatni błąd',c.error,'bad');
  h+=kv('Ostatnie odświeżenie',c.last_poll_s<0?'jeszcze nie':c.last_poll_s+' s temu (następne za '+Math.max(0,c.next_poll_s)+' s)');
+ h+=kv('Fusion (energia)',c.fusion_ok?'połączono ('+c.fusion+')':(c.fusion_error||'brak danych'),c.fusion_ok?'ok':'bad');
  h+=kv('Zapytania w miesiącu',c.usage+(c.usage_month?' ('+c.usage_month+')':'')+' / ~26 000',c.usage>22000?'bad':(c.usage>18000?'warn':''));
  h+=kv('Wolna pamięć',Math.round(c.heap/1024)+' kB · działa '+Math.round(c.uptime_s/60)+' min');
  $('st').innerHTML=h;
  $('passH').textContent=c.has_pass?'(zapisane)':'';$('secH').textContent=c.has_secret?'(zapisany)':'(wymagany)';
- if(!filled){filled=true;$('ssid').value=c.ssid;$('cid').value=c.cid;$('host').value=c.host;$('pd').value=c.poll_day;$('pn').value=c.poll_night;$('gate').value=c.gate_cmd;$('covInv').checked=c.cover_inv;$('gateInv').checked=c.gate_inv;
+ if(!filled){filled=true;$('ssid').value=c.ssid;$('cid').value=c.cid;$('host').value=c.host;$('pd').value=c.poll_day;$('pn').value=c.poll_night;$('gate').value=c.gate_cmd;$('covInv').checked=c.cover_inv;$('gateInv').checked=c.gate_inv;$('fus').value=c.fusion||'';
   var t='';for(var i=0;i<c.devices.length;i++){var d=c.devices[i];t+='<tr><td>'+(NAMES[d.id]||d.id)+'</td><td><input data-id="'+d.id+'" value="'+d.tid+'"></td><td id="on_'+d.id+'"></td></tr>';}$('devs').innerHTML=t;}
  for(var j=0;j<c.devices.length;j++){var e=c.devices[j],td=$('on_'+e.id);if(td){td.innerHTML=e.online===false?'<span class="bad">offline</span>':(e.codes?'<span class="ok">'+e.codes+' kodów</span>':'<span class="warn">brak danych</span>');}}
 });
@@ -101,6 +107,7 @@ function load(){xhr('GET','api/config',null,function(c){
 }
 function saveWifi(){var b={ssid:$('ssid').value};if($('pass').value)b.pass=$('pass').value;xhr('POST','api/config',b,function(j){toast(j.restart?'Zapisano – restart, połącz się ponownie':'Zapisano');});}
 function saveTuya(){var b={cid:$('cid').value,host:$('host').value,poll_day:+$('pd').value,poll_night:+$('pn').value,gate_cmd:+$('gate').value,cover_inv:$('covInv').checked,gate_inv:$('gateInv').checked};if($('secret').value)b.secret=$('secret').value;xhr('POST','api/config',b,function(){$('secret').value='';toast('Zapisano');setTimeout(load,2500);});}
+function saveFus(){xhr('POST','api/config',{fusion:$('fus').value.trim()},function(){toast('Zapisano');setTimeout(load,3000);});}
 function saveDevs(){var b={tid:{}},ins=$('devs').getElementsByTagName('input');for(var i=0;i<ins.length;i++)b.tid[ins[i].getAttribute('data-id')]=ins[i].value.replace(/\s/g,'');xhr('POST','api/config',b,function(){toast('Zapisano');setTimeout(load,3000);});}
 function showRaw(){xhr('GET','api/raw',null,function(j){var p=$('raw');p.style.display='block';p.textContent=JSON.stringify(j,null,1);});}
 load();setInterval(load,5000);

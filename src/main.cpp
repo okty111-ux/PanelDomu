@@ -7,6 +7,7 @@
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <Update.h>
+#include <HTTPClient.h>
 #include <esp_http_client.h>
 #include <mbedtls/md.h>
 #include <mbedtls/base64.h>
@@ -80,6 +81,7 @@ struct Cfg {
     int gateCmd = 0;      // 0: brama Garaż, 1: moduł garaż kanał 2, 2: przycisk garaż
     bool coverInv = false;
     bool gateInv = false;
+    String fusion = "192.168.0.222";  // Fusion (OpenDTU) – produkcja PV i sieć
     String tid[NDEV];
 } cfg;
 
@@ -104,6 +106,7 @@ static void loadCfg()
     cfg.gateCmd = constrain((int)(d["gate_cmd"] | 0), 0, 2);
     cfg.coverInv = d["cover_inv"] | false;
     cfg.gateInv = d["gate_inv"] | false;
+    cfg.fusion = d["fusion"] | "192.168.0.222";
     for (int i = 0; i < NDEV; i++) {
         const char* t = d["tid"][PDEVS[i].id] | (const char*)nullptr;
         if (t) cfg.tid[i] = t;
@@ -123,6 +126,7 @@ static void saveCfg()
     d["gate_cmd"] = cfg.gateCmd;
     d["cover_inv"] = cfg.coverInv;
     d["gate_inv"] = cfg.gateInv;
+    d["fusion"] = cfg.fusion;
     for (int i = 0; i < NDEV; i++) d["tid"][PDEVS[i].id] = cfg.tid[i];
     File f = LittleFS.open("/config.json", "w");
     if (!f) return;
@@ -570,6 +574,10 @@ static void buildState(JsonDocument& out)
             s["ring"] = (int32_t)(ringUntil - now) > 0;
         }
     }
+    if (fusionOk && !energy.isNull()) {
+        out["_energy"] = energy;
+        out["_energy"]["age_s"] = (now - lastFusionMs) / 1000;
+    }
 }
 
 // ------------------------------------------------------------------ obsługa komend z panelu
@@ -648,6 +656,62 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         return "nieobsługiwana komenda";
     }
     return ok ? "" : (lastErr.length() ? lastErr : String("błąd"));
+}
+
+// ------------------------------------------------------------------ energia z Fusion (lokalnie, bez limitów)
+static JsonDocument energy;
+static uint32_t lastFusionMs = 0;
+static bool fusionOk = false;
+static String fusionErr;
+
+static void pollFusion()
+{
+    lastFusionMs = millis();
+    if (cfg.fusion.isEmpty()) {
+        fusionOk = false;
+        return;
+    }
+    JsonDocument filter;
+    JsonObject fl = filter["live"].to<JsonObject>();
+    for (const char* k : {"hoy_w", "se_w", "total_w", "grid_w", "se_valid", "hoy_producing"}) fl[k] = true;
+    JsonObject ft = filter["today"].to<JsonObject>();
+    for (const char* k : {"h", "s", "e", "i"}) ft[k] = true;
+    filter["energa"]["enabled"] = true;
+    filter["energa"]["today"]["date"] = true;
+    filter["energa"]["today"]["imp"] = true;
+    filter["energa"]["today"]["exp"] = true;
+
+    WiFiClient wc;
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(8000);
+    if (!http.begin(wc, "http://" + cfg.fusion + "/api/history")) {
+        fusionOk = false;
+        fusionErr = "zły adres Fusion";
+        return;
+    }
+    int code = http.GET();
+    if (code != 200) {
+        fusionOk = false;
+        fusionErr = code == 401 ? "Fusion wymaga hasła (włącz dostęp tylko do odczytu)" : "Fusion: HTTP " + String(code);
+        http.end();
+        return;
+    }
+    JsonDocument d;
+    DeserializationError e = deserializeJson(d, http.getStream(), DeserializationOption::Filter(filter));
+    http.end();
+    if (e) {
+        fusionOk = false;
+        fusionErr = String("Fusion: ") + e.c_str();
+        return;
+    }
+    d["age_s"] = 0;
+    {
+        Lock l(dataMtx);
+        energy = d;
+    }
+    fusionOk = true;
+    fusionErr = "";
 }
 
 // ------------------------------------------------------------------ aktualizacja z GitHuba
@@ -823,6 +887,7 @@ static void bgTask(void*)
             pollStatus();
             if (!lastOnlineMs || now - lastOnlineMs > 30UL * 60000UL) pollOnline();
         }
+        if (!lastFusionMs || now - lastFusionMs > 30000UL) pollFusion();
         if (timeValid() && (!lastUpdCheck || now - lastUpdCheck > 24UL * 3600000UL) && now > 120000) {
             lastUpdCheck = now;
             updCheck();
@@ -914,6 +979,9 @@ static void routes()
             d["gate_cmd"] = cfg.gateCmd;
             d["cover_inv"] = cfg.coverInv;
             d["gate_inv"] = cfg.gateInv;
+            d["fusion"] = cfg.fusion;
+            d["fusion_ok"] = fusionOk;
+            d["fusion_error"] = fusionErr;
             d["ip"] = WiFi.localIP().toString();
             d["rssi"] = WiFi.RSSI();
             d["ap"] = apMode;
@@ -980,6 +1048,11 @@ static void routes()
             if (!in["gate_cmd"].isNull()) cfg.gateCmd = constrain(in["gate_cmd"].as<int>(), 0, 2);
             if (!in["cover_inv"].isNull()) cfg.coverInv = in["cover_inv"].as<bool>();
             if (!in["gate_inv"].isNull()) cfg.gateInv = in["gate_inv"].as<bool>();
+            if (in["fusion"].is<const char*>()) {
+                cfg.fusion = in["fusion"].as<String>();
+                cfg.fusion.trim();
+                lastFusionMs = 0;
+            }
             for (int i = 0; i < NDEV; i++) {
                 const char* t = in["tid"][PDEVS[i].id] | (const char*)nullptr;
                 if (t) {

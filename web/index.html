@@ -11,6 +11,13 @@
 html,body{margin:0;height:100%;background:#12151b;color:#e6e9ef;font-family:Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:rgba(0,0,0,0);overflow:hidden}
 #top{height:44px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:0 12px;background:#1a1e26;border-bottom:1px solid #262b35}
 #top .t{font-size:18px;font-weight:bold;margin-right:12px}
+.en,#en{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin-left:10px;cursor:pointer}
+#en .it{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin-right:14px;font-size:15px;white-space:nowrap}
+#en .it b{font-size:17px;margin-left:5px}
+#en .it small{color:#8f99ab;margin-left:5px;font-size:12px}
+#en svg{width:20px;height:20px}
+@media (max-width:900px){ #en .it small{display:none} }
+@media (max-width:640px){ #en .it.g,#en .it.c{display:none} }
 #clock{font-size:18px;margin-left:auto;margin-right:12px;color:#aab2c0}
 .badge{font-size:11px;padding:2px 7px;border-radius:9px;background:#5a3d10;color:#ffc56b;margin-right:10px;display:none}
 .tbtn{background:#262b35;color:#cfd6e2;border:1px solid #333a47;border-radius:8px;padding:6px 10px;font-size:14px;margin-left:6px}
@@ -81,6 +88,7 @@ input[type=range]{width:100%;height:44px;margin:6px 0 0}
 <div id="top">
   <span class="t">Dom</span>
   <span id="tabs"><button class="tbtn on" data-f="0">Parter</button><button class="tbtn" data-f="1">Piętro</button></span>
+  <span id="en"></span>
   <span id="clock"></span>
   <span class="badge" id="demo">DEMO</span>
   <button class="tbtn" id="bEdit">Układ</button>
@@ -198,6 +206,7 @@ var ST = {
  podl:{on:false,left:0}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
  sw_gar:{on:false}, led_gar:{on:true,bri:60}, wen_syp:{on:true}, ru_gard:{on:false,offline:true}, sw_gard:{on:false}
 };
+ST._energy={live:{hoy_w:1240,se_w:1110,total_w:2350},today:{h:4.21,s:4.06},energa:{enabled:true,today:{imp:[0.3,0.2,0.2,0.2,0.2,0.3,0.4,0.5,0.2,0.1,0.1,0.2,0.1],exp:[0,0,0,0,0,0,0,0,0.2,0.6,0.8,0.7,0.9]}}};
 var DEMO = true, POS = {};
 
 /* ===== Narzędzia ===== */
@@ -432,7 +441,7 @@ var everOk=false, lastJs='';
 var ringShown=false;
 function checkRing(){ var r=ST.domofon&&ST.domofon.ring; if(r&&!ringShown&&!EDIT){ ringShown=true; openPop('domofon'); } if(!r) ringShown=false; }
 function poll(){
- xhr('GET','api/state',null,function(j){ everOk=true; DEMO=false; $('demo').style.display='none'; var js=JSON.stringify(j); if(js===lastJs) return; lastJs=js; for(var k in j) ST[k]=j[k]; if(!dragging) drawDevs(); checkRing(); },
+ xhr('GET','api/state',null,function(j){ everOk=true; DEMO=false; $('demo').style.display='none'; var js=JSON.stringify(j); if(js===lastJs) return; lastJs=js; for(var k in j) ST[k]=j[k]; if(!dragging) drawDevs(); renderEnergy(); checkRing(); },
   function(){ if(!everOk){ DEMO=true; $('demo').style.display='inline'; } });
 }
 
@@ -459,8 +468,50 @@ var tb=$('tabs').getElementsByTagName('button');
 for(var i=0;i<tb.length;i++) tb[i].onclick=function(){ var f=this.getAttribute('data-f'); for(var j=0;j<tb.length;j++){ tb[j].className='tbtn'+(j==f?' on':''); $('f'+j).className='floor'+(j==f?' act':''); } };
 function tick(){ var d=new Date(); $('clock').textContent=(d.getHours()<10?'0':'')+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes(); }
 
+/* ===== Energia z Fusion ===== */
+function nf(v,d){ return (Math.round(v*Math.pow(10,d))/Math.pow(10,d)).toFixed(d).replace('.',','); }
+function kw(w){ return w>=1000?nf(w/1000,2)+' kW':Math.round(w)+' W'; }
+function kwh(v){ return nf(v,v<10?2:1)+' kWh'; }
+var IC={sun:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#ffc94d"/><g stroke="#ffc94d" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></g></svg>',
+ grid:'<svg viewBox="0 0 24 24" fill="none" stroke="#7fb2ff" stroke-width="2" stroke-linejoin="round"><path d="M8 2l-4 20M16 2l4 20M6 8h12M5 14h14M12 2v20"/></svg>',
+ home:'<svg viewBox="0 0 24 24" fill="none" stroke="#9be08a" stroke-width="2" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 9.5V21h14V9.5"/></svg>'};
+function energyCalc(E){
+ if(!E||!E.live) return null;
+ var L=E.live, T=E.today||{}, r={};
+ r.now=+L.total_w||0; r.hoy=+L.hoy_w||0; r.se=+L.se_w||0;
+ r.prod=(+T.h||0)+(+T.s||0);
+ if(T.i!=null||T.e!=null){ r.imp=+T.i||0; r.exp=+T.e||0; r.src='licznik'; }
+ else if(E.energa&&E.energa.today&&E.energa.today.imp){ var a=E.energa.today, i=0,e=0,last=-1; for(var k=0;k<24;k++){ var x=a.imp[k], y=a.exp?a.exp[k]:null; if(x!=null||y!=null){ i+=+x||0; e+=+y||0; last=k; } } if(last>=0){ r.imp=i; r.exp=e; r.src='Energa, do '+(last+1<10?'0':'')+(last+1)+':00'; } }
+ if(r.imp!=null) r.cons=Math.max(0,r.prod+r.imp-r.exp);
+ if(L.grid_w!=null) r.consNow=Math.max(0,r.now-(+L.grid_w));
+ return r;
+}
+function renderEnergy(){
+ var r=energyCalc(ST._energy), h='';
+ if(!r){ $('en').innerHTML=''; return; }
+ h+='<span class="it">'+IC.sun+'<b>'+kw(r.now)+'</b><small>dziś '+kwh(r.prod)+'</small></span>';
+ if(r.imp!=null) h+='<span class="it g">'+IC.grid+'<b>↓'+nf(r.imp,1)+' ↑'+nf(r.exp,1)+'</b><small>kWh</small></span>';
+ if(r.consNow!=null) h+='<span class="it c">'+IC.home+'<b>'+kw(r.consNow)+'</b></span>';
+ else if(r.cons!=null) h+='<span class="it c">'+IC.home+'<b>≈'+kwh(r.cons)+'</b><small>dziś</small></span>';
+ $('en').innerHTML=h;
+}
+function openEnergy(){
+ var r=energyCalc(ST._energy); if(!r) return;
+ SEL=null; PC.innerHTML='';
+ var h='<div class="ph"><span class="pt">Energia</span><span class="ps">z Fusion</span></div>';
+ function row(a,b,c){ return '<div style="display:-webkit-flex;display:flex;padding:7px 0;border-bottom:1px solid #2c3442"><span style="color:#aab2c0;-webkit-flex:1;flex:1">'+a+'</span><b>'+b+'</b>'+(c?'<span style="color:#8f99ab;margin-left:8px;font-size:13px">'+c+'</span>':'')+'</div>'; }
+ h+=row('Produkcja teraz',kw(r.now),'Hoymiles '+kw(r.hoy)+' · SolarEdge '+kw(r.se));
+ h+=row('Produkcja dziś',kwh(r.prod));
+ if(r.imp!=null){ h+=row('Pobrane z sieci dziś',kwh(r.imp),r.src); h+=row('Oddane do sieci dziś',kwh(r.exp),r.src); }
+ if(r.consNow!=null) h+=row('Zużycie domu teraz',kw(r.consNow));
+ if(r.cons!=null) h+=row('Zużycie domu dziś','≈ '+kwh(r.cons),'produkcja + pobór − oddanie');
+ if(r.imp==null) h+='<div class="bigs" style="margin-top:8px">Brak danych z sieci – włącz Energa Mój Licznik w Fusion.</div>';
+ PC.innerHTML=h; POP.style.display='block'; $('ov').style.display='block'; arm(10000);
+}
+$('en').onclick=openEnergy;
+
 /* ===== Start ===== */
-drawPlan(0); drawPlan(1); drawDevs(); tick(); setInterval(tick,10000);
+drawPlan(0); drawPlan(1); drawDevs(); renderEnergy(); tick(); setInterval(tick,10000);
 $('demo').style.display='inline'; poll(); setInterval(poll,3000);
 xhr('GET','api/layout',null,function(j){ if(j&&typeof j==='object'){ for(var k in j) POS[k]=j[k]; drawDevs(); } });
 /* w demo: czujnik ruchu w garderobie co jakiś czas „wykrywa” ruch */
