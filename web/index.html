@@ -499,7 +499,7 @@ function openEnergy(){
  var r=energyCalc(ST._energy); if(!r) return;
  SEL=null; PC.innerHTML='';
  var h='<div class="ph"><span class="pt">Energia</span><span class="ps">z Fusion</span></div>';
- function row(a,b,c){ return '<div style="display:-webkit-flex;display:flex;padding:7px 0;border-bottom:1px solid #2c3442"><span style="color:#aab2c0;-webkit-flex:1;flex:1">'+a+'</span><b>'+b+'</b>'+(c?'<span style="color:#8f99ab;margin-left:8px;font-size:13px">'+c+'</span>':'')+'</div>'; }
+ function row(a,b,c){ return '<div style="padding:7px 0;border-bottom:1px solid #2c3442"><div style="display:-webkit-flex;display:flex"><span style="color:#aab2c0;-webkit-flex:1;flex:1">'+a+'</span><b style="white-space:nowrap">'+b+'</b></div>'+(c?'<div style="color:#8f99ab;font-size:12px;margin-top:2px">'+c+'</div>':'')+'</div>'; }
  h+=row('Produkcja teraz',kw(r.now),'Hoymiles '+kw(r.hoy)+' · SolarEdge '+kw(r.se));
  h+=row('Produkcja dziś',kwh(r.prod));
  if(r.imp!=null){ h+=row('Pobrane z sieci dziś',kwh(r.imp),r.src); h+=row('Oddane do sieci dziś',kwh(r.exp),r.src); }
