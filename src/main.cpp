@@ -143,6 +143,11 @@ static int devIndex(const String& id)
 
 // ------------------------------------------------------------------ stan
 static JsonDocument raw;                // tid -> {code: value}
+// energia z Fusion
+static JsonDocument energy;
+static uint32_t lastFusionMs = 0;
+static bool fusionOk = false;
+static String fusionErr;
 static std::map<String, bool> online;   // tid -> online
 static String lastErr;
 static uint32_t lastPollMs = 0, nextPollMs = 0, lastOnlineMs = 0;
@@ -659,10 +664,6 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
 }
 
 // ------------------------------------------------------------------ energia z Fusion (lokalnie, bez limitów)
-static JsonDocument energy;
-static uint32_t lastFusionMs = 0;
-static bool fusionOk = false;
-static String fusionErr;
 
 static void pollFusion()
 {
