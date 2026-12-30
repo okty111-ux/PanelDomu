@@ -46,7 +46,7 @@ html,body{margin:0;height:100%;background:#12151b;color:#e6e9ef;font-family:Robo
 .thin{stroke:rgba(0,0,0,.35);stroke-width:2;fill:none}
 .bed{fill:#d8d2c8;stroke:#8f877b;stroke-width:3}.pil{fill:#f4f1ec;stroke:#bdb6aa;stroke-width:2}.duv{fill:#7d93ad;stroke:#5c6f86;stroke-width:3}
 .ward{fill:#7b654f;stroke:#4f3f30;stroke-width:3}
-.rug2{fill:url(#rugp0);opacity:.9}.tv{fill:#111;stroke:#000;stroke-width:2}.cab{fill:#5e6166;stroke:#3a3c40;stroke-width:3}.shelfw{fill:#eeeeea;stroke:#b5b5ad;stroke-width:3}.lime{stroke:#b9d532;stroke-width:5}
+.rug2{fill:url(#rugp0);opacity:.9}.tv{fill:#111;stroke:#000;stroke-width:2}.cab{fill:#5e6166;stroke:#3a3c40;stroke-width:3}.shelfw{fill:#eeeeea;stroke:#b5b5ad;stroke-width:3}.lime{stroke:#b9d532;stroke-width:5}.wht{fill:#ecebe8;stroke:#b3b2ae;stroke-width:3}.mir{fill:#9aa3ab;stroke:#5c636a;stroke-width:3}.mirg{stroke:#d7dde2;stroke-width:3;opacity:.7}.navy{fill:#26305e;stroke:#151a36;stroke-width:3}.acu{fill:#f4f5f6;stroke:#9aa0a6;stroke-width:2}
 .ledl{fill:none;stroke:#eaf6ff;stroke-width:4;stroke-linejoin:miter;opacity:.75}
 .car{fill:#9aa3ad;stroke:#5d646c;stroke-width:4}.glass{fill:#2c3a48}.roof{fill:#8a939d}
 .rarea{fill:#454d5b;font-size:22px;text-anchor:middle}
@@ -143,12 +143,12 @@ var PLANS = [
  },
  { // PIĘTRO
   rooms:[
-   {f:'wood2', p:[[993,980],[1365,980],[1365,1440],[1195,1440],[1195,1525],[885,1525],[885,1262],[465,1262],[465,1115],[993,1115]]},
-   {f:'wood', p:[[465,515],[993,515],[993,1115],[465,1115]]},
+   {f:'lam', p:[[993,980],[1365,980],[1365,1440],[1195,1440],[1195,1525],[885,1525],[885,1262],[465,1262],[465,1115],[993,1115]]},
+   {f:'lam', p:[[465,515],[993,515],[993,1115],[465,1115]]},
    {f:'lam', p:[[993,515],[1365,515],[1365,980],[993,980]]},
-   {f:'tile2', p:[[465,1262],[885,1262],[885,1525],[755,1525],[755,1716],[465,1716]]},
-   {f:'wood2', p:[[465,1716],[755,1716],[755,2050],[465,2050]]},
-   {f:'wood', p:[[755,1525],[1195,1525],[1195,2050],[755,2050]]}
+   {f:'gtile', p:[[465,1262],[885,1262],[885,1525],[755,1525],[755,1716],[465,1716]]},
+   {f:'lam', p:[[465,1716],[755,1716],[755,2050],[465,2050]]},
+   {f:'wood2', p:[[755,1525],[1195,1525],[1195,2050],[755,2050]]}
   ],
   walls:[
    [[465,515],[1365,515],[1365,1440],[1195,1440],[1195,2050],[465,2050],[465,515]]
@@ -158,19 +158,20 @@ var PLANS = [
    [[465,1115],[993,1115]],
    [[465,1262],[1025,1262]],
    [[885,1262],[885,1295]], [[885,1405],[885,1525],[905,1525]], [[1015,1525],[1195,1525]],
-   [[755,1525],[885,1525]], [[755,1525],[755,1745]], [[755,1840],[755,2050]], [[465,1716],[755,1716]]
+   [[755,1525],[885,1525]], [[755,1525],[755,1885]], [[755,2010],[755,2050]], [[465,1716],[755,1716]]
   ],
   stairs:{x:630,y:1122,w:395,h:136,n:12, extra:[470,1122,160,136], win:1},
   furn:[
-   ['bed',870,590,115,250],['desk',690,540,140,60],['chair',735,610,50,50],
+   ['wht',928,640,60,350],['wht',720,1062,160,48],['desk',470,522,195,62],['wht',470,522,55,62],['chair',550,595,50,50],['wht',470,640,40,140],['bedL',470,800,105,250],['rug2',640,800,150,120],['tv',500,1102,125,8],
    ['rug2',1075,650,210,280],['desk',1170,522,190,62],['desk',1298,522,62,200],['chair',1215,615,55,55],['tv',1352,720,10,150],['shelfw',1000,600,58,370],['desk',1275,885,85,85],['p3d',1290,895,55,55],
-   ['bed2',880,1680,260,220],['night',835,1690,40,45],['night',1145,1690,40,45],
-   ['tub',480,1615,250,90],['basin',480,1430,70,55],['wc',820,1440,40,55],['shower',480,1275,150,100],
-   ['shelf',470,1725,45,315],['shelf',700,1725,45,110],['shelf',515,2000,185,45]
+   ['bedL',910,1680,280,220,1],['night',1150,1910,40,40],['wht',760,1600,50,190],['tv',758,1625,8,140],
+   ['wc',825,1430,50,55],['wash',770,1268,65,62],['wht',835,1268,45,50],['shower',615,1268,150,100],['basin',470,1380,55,70],['tub',470,1480,130,220],
+   ['wht',470,1720,280,45],['wht',470,2005,280,40],['wht',470,1770,40,230],
+   ['mirw',1295,1080,65,280],['ac',1355,1150,8,110]
   ],
   windows:[[650,515,970,515],[1075,515,1185,515],[1220,515,1325,515],[1365,1385,1365,1438],[765,2050,1150,2050]],
-  doors:[ {h:[1240,980],e:[1145,980],s:-1}, {h:[993,1105],e:[993,1005]}, {h:[885,1405],e:[885,1295]}, {h:[905,1525],e:[1015,1525]}, {h:[755,1840],e:[755,1745]} ],
-  labels:[[740,800,'Pokój',''],[1175,700,'Biuro',''],[1150,1330,'Hol',''],[650,1450,'Łazienka',''],[610,1880,'Garderoba',''],[960,1780,'Sypialnia','']]
+  doors:[ {h:[1240,980],e:[1145,980],s:-1}, {h:[993,1105],e:[993,1005]}, {h:[885,1405],e:[885,1295]}, {h:[905,1525],e:[1015,1525]}, {h:[755,2010],e:[755,1885]} ],
+  labels:[[740,800,'Pokój Nikoli',''],[1175,700,'Biuro',''],[1150,1330,'Hol',''],[650,1450,'Łazienka',''],[610,1880,'Garderoba',''],[960,1780,'Sypialnia','']]
  }
 ];
 
@@ -258,6 +259,11 @@ function furn(g,f){
  else if(t==='p3d'){ R(x,y,w,h,4,'tv'); R(x+12,y+12,w-24,h-24,2,'fu2'); }
  else if(t==='cab'){ R(x,y,w,h,3,'cab'); el('line',{x1:x,y1:y+h/2,x2:x+w,y2:y+h/2,'class':'thin'},g); }
  else if(t==='shelfw'){ R(x,y,w,h,2,'shelfw'); var m=Math.floor(Math.max(w,h)/45); for(var z=1;z<m;z++){ if(h>w) el('line',{x1:x,y1:y+z*h/m,x2:x+w,y2:y+z*h/m,'class':'lime'},g); else el('line',{x1:x+z*w/m,y1:y,x2:x+z*w/m,y2:y+h,'class':'lime'},g);} }
+ else if(t==='wht'){ R(x,y,w,h,3,'wht'); var nw=Math.max(1,Math.floor(Math.max(w,h)/55)); for(var u=1;u<nw;u++){ if(h>w) el('line',{x1:x,y1:y+u*h/nw,x2:x+w,y2:y+u*h/nw,'class':'thin'},g); else el('line',{x1:x+u*w/nw,y1:y,x2:x+u*w/nw,y2:y+h,'class':'thin'},g);} }
+ else if(t==='mirw'){ R(x,y,w,h,2,'mir'); var nm=3; for(var v=1;v<nm;v++) el('line',{x1:x,y1:y+v*h/nm,x2:x+w,y2:y+v*h/nm,'class':'thin'},g); el('line',{x1:x+6,y1:y+20,x2:x+w-6,y2:y+70,'class':'mirg'},g); el('line',{x1:x+6,y1:y+h-90,x2:x+w-6,y2:y+h-40,'class':'mirg'},g); }
+ else if(t==='wash'){ R(x,y,w,h,6,'cer'); el('circle',{cx:x+w/2,cy:y+h/2,r:Math.min(w,h)/2-9,'class':'tv'},g); }
+ else if(t==='ac'){ R(x,y,w,h,3,'acu'); }
+ else if(t==='bedL'){ R(x,y,w,h,10,f[5]?'navy':'bed'); var ph=(h-30)/2; R(x+12,y+12,40,ph,10,'pil'); R(x+12,y+18+ph,40,ph,10,'pil'); R(x+w*0.42,y+6,w*0.56,h-12,10,'duv'); }
  else if(t==='car'){ R(x,y,w,h,60,'car'); R(x+22,y+150,w-44,95,20,'glass'); R(x+28,y+h-130,w-56,70,18,'glass'); R(x+20,y+250,w-40,h-390,16,'roof'); R(x-12,y+120,14,30,4,'car'); R(x+w-2,y+120,14,30,4,'car'); }
 }
 function drawPlan(i){
