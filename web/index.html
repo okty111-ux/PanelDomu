@@ -40,7 +40,7 @@ html,body{margin:0;height:100%;background:#12151b;color:#e6e9ef;font-family:Robo
 .rlab{fill:rgba(255,255,255,.55);font-size:28px;text-anchor:middle;font-weight:bold;letter-spacing:1px}
 .fu{fill:#59606b;stroke:#3c424b;stroke-width:3}.fu2{fill:#6b737f;stroke:#3c424b;stroke-width:2}
 .wood{fill:#8a6a48;stroke:#5e4630;stroke-width:3}.rug{fill:#6d5b5a;opacity:.55}
-.ctr{fill:#cfcac2;stroke:#8f8a82;stroke-width:3}.sinkc{fill:#aeb6bd;stroke:#7c858d;stroke-width:3}
+.ctr{fill:#34363a;stroke:#1d1e21;stroke-width:3}.sinkc{fill:#18191b;stroke:#55585c;stroke-width:3}
 .hob{fill:#1d1f22;stroke:#000;stroke-width:2}.hobr{fill:none;stroke:#555;stroke-width:3}
 .cer{fill:#f1f2f2;stroke:#b8bcc0;stroke-width:3}.water{fill:#bfe0f0}
 .thin{stroke:rgba(0,0,0,.35);stroke-width:2;fill:none}
@@ -234,6 +234,7 @@ function defs(s,i){
  p=pat('rugp',70,70); el('rect',{width:70,height:70,fill:'#77736f'},p); el('path',{d:'M0 35L35 0L70 35L35 70Z',fill:'none',stroke:'#3f3d3b','stroke-width':5},p);
  p=pat('marb',150,150); el('rect',{width:150,height:150,fill:'#a9aaa7'},p); el('path',{d:'M0 0H150M0 0V150',stroke:'#959692','stroke-width':2},p); el('path',{d:'M10 40C40 55 60 30 95 60S130 95 145 120M30 150C45 120 70 110 80 85',fill:'none',stroke:'#8b8c88','stroke-width':1.5},p);
  p=pat('grass',30,30); el('rect',{width:30,height:30,fill:'#2f4a2c'},p); el('path',{d:'M5 25l3-8M18 12l2-7M24 28l2-6',stroke:'#3a5a35','stroke-width':2},p);
+ var fl=el('filter',{id:'sh'+i,x:'-20%',y:'-20%',width:'140%',height:'140%'},d); el('feGaussianBlur',{'in':'SourceAlpha',stdDeviation:6,result:'b'},fl); el('feOffset',{'in':'b',dx:5,dy:8,result:'o'},fl); el('feComponentTransfer',{'in':'o',result:'s'},fl).appendChild(document.createElementNS(NS,'feFuncA')).setAttribute('type','linear'); fl.lastChild.firstChild.setAttribute('slope','0.5'); var fm=el('feMerge',{},fl); el('feMergeNode',{'in':'s'},fm); el('feMergeNode',{'in':'SourceGraphic'},fm);
  var rg=el('radialGradient',{id:'glow'+i},d); el('stop',{offset:'0','stop-color':'#ffd27a','stop-opacity':'.55'},rg); el('stop',{offset:'1','stop-color':'#ffd27a','stop-opacity':'0'},rg);
 }
 /* meble rysowane z góry; x,y,w,h w układzie projektu (odbijane lustrzanie) */
@@ -243,7 +244,7 @@ function furn(g,f){
  if(t==='sofa'){ R(x,y,w,h,14); if(f[5]) R(x+8,y+8,w-16,22,8,'fu2'); else R(MIRROR?x+w-30:x+8,y+8,22,h-16,8,'fu2'); }
  else if(t==='table'){ R(x,y,w,h,8,'wood'); }
  else if(t==='rug'){ R(x,y,w,h,6,'rug'); }
- else if(t==='dining'){ R(x,y,w,h,10,'wood'); for(var k=0;k<3;k++){ el('circle',{cx:x-14,cy:y+25+k*45,r:12,'class':'fu2'},g); el('circle',{cx:x+w+14,cy:y+25+k*45,r:12,'class':'fu2'},g);} }
+ else if(t==='dining'){ R(x,y,w,h,6,'wht'); for(var k=0;k<3;k++){ el('circle',{cx:x-14,cy:y+25+k*45,r:12,'class':'fu2'},g); el('circle',{cx:x+w+14,cy:y+25+k*45,r:12,'class':'fu2'},g);} }
  else if(t==='counter'||t==='island'){ R(x,y,w,h,4,'ctr'); }
  else if(t==='sink'){ R(x,y,w,h,8,'sinkc'); }
  else if(t==='hob'){ R(x,y,w,h,4,'hob'); for(var a=0;a<4;a++) el('circle',{cx:x+14+(a%2)*27,cy:y+15+Math.floor(a/2)*30,r:9,'class':'hobr'},g); }
@@ -271,7 +272,7 @@ function furn(g,f){
 function drawPlan(i){
  var P=PLANS[i], s=$('s'+i), k, j; defs(s,i); var g=el('g',{},s);
  for(k=0;k<P.rooms.length;k++){ var rm=P.rooms[k]; el('polygon',{points:pts(rm.p),fill:rm.f?'url(#'+rm.f+i+')':'#1b2029','class':'room'},g); }
- var F=P.furn||[]; for(k=0;k<F.length;k++) furn(g,F[k]);
+ var gf=el('g',{filter:'url(#sh'+i+')'},g); var F=P.furn||[]; for(k=0;k<F.length;k++) furn(gf,F[k]);
  var st=P.stairs, sx=MIRROR?mx(st.x+st.w):st.x;
  el('rect',{x:sx,y:st.y,width:st.w,height:st.h,'class':'stair'},g);
  for(j=1;j<st.n;j++){ var xx=sx+st.w*j/st.n; el('line',{x1:xx,y1:st.y,x2:xx,y2:st.y+st.h,'class':'stair'},g); }
@@ -279,7 +280,7 @@ function drawPlan(i){
   if(st.win){ /* podest – bez stopni */ }
   else for(j=1;j<4;j++) el('line',{x1:ex,y1:e[1]+e[3]*j/4,x2:ex+e[2],y2:e[1]+e[3]*j/4,'class':'stair'},g); }
  for(k=0;k<P.iw.length;k++) el('polyline',{points:pts(P.iw[k]),'class':'iw'},g);
- for(k=0;k<P.walls.length;k++) el('polyline',{points:pts(P.walls[k]),'class':'wall'},g);
+ var gw=el('g',{filter:'url(#sh'+i+')'},g); for(k=0;k<P.walls.length;k++) el('polyline',{points:pts(P.walls[k]),'class':'wall'},gw);
  var W=P.windows||[]; for(k=0;k<W.length;k++){ var w=W[k];
   el('line',{x1:mx(w[0]),y1:w[1],x2:mx(w[2]),y2:w[3],'class':'win'},g);
   el('line',{x1:mx(w[0]),y1:w[1],x2:mx(w[2]),y2:w[3],'class':'win2'},g); }
