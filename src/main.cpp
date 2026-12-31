@@ -704,9 +704,9 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         }
     } else if (k == "intercom" && c == "live") {
         // dzwonek na baterii śpi – próba wybudzenia (kilka razy co 200 ms), potem chwila na start kamery
-        if (!o["wireless_awake"].isNull() && !o["wireless_awake"].as<bool>()) {
-            cmd1v(tid, "wireless_awake", true);  // jedno wybudzenie; na start kamery czeka odtwarzacz (ponawia co 0,3 s)
-        }
+        // zawsze budzimy – zapamiętany stan „nie śpi” bywa nieaktualny (odczyt co kilkadziesiąt sekund),
+        // a uśpiona kamera startuje dopiero po wybudzeniu; na start obrazu czeka odtwarzacz (ponawia co 0,3 s)
+        if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
         JsonDocument d;
         if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
             url = d["result"]["url"] | "";
