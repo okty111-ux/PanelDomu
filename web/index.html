@@ -513,10 +513,19 @@ function drawDevs(){
 /* ===== Popup sterowania ===== */
 var SEL=null, hideT=null, POP=$('pop'), PC=$('pc');
 function devById(id){ for(var i=0;i<DEVS.length;i++) if(DEVS[i].id===id) return DEVS[i]; }
-function arm(ms){ clearTimeout(hideT); var bar=$('bar'); bar.style.webkitTransition='none'; bar.style.transition='none'; bar.style.webkitTransform='scaleX(1)'; bar.style.transform='scaleX(1)';
+var LIVE=false, HLSJS=null;
+function showLive(url){ var cb=$('camBox'); if(!cb||SEL!=='domofon'){ window.open(url,'_blank'); return; } cb.textContent=''; var v=document.createElement('video'); v.setAttribute('autoplay',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline',''); v.muted=true; v.controls=true; v.style.cssText='width:100%;height:100%;border-radius:10px;background:#000;object-fit:cover'; cb.appendChild(v);
+ function go(){ try{ var pr=v.play(); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){} }
+ if(v.canPlayType('application/vnd.apple.mpegurl')){ v.src=url; v.addEventListener('loadedmetadata',go); go(); }
+ else { function useHls(){ if(window.Hls&&Hls.isSupported()){ HLSJS=new Hls(); HLSJS.loadSource(url); HLSJS.attachMedia(v); HLSJS.on(Hls.Events.MANIFEST_PARSED,go); } else { v.src=url; go(); } }
+  if(window.Hls) useHls(); else { var sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; sc.onload=useHls; sc.onerror=function(){ v.src=url; go(); }; document.head.appendChild(sc); } }
+ v.onclick=function(e){ e.stopPropagation(); v.muted=!v.muted; go(); };
+ arm(120000);
+}
+function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$('bar'); bar.style.webkitTransition='none'; bar.style.transition='none'; bar.style.webkitTransform='scaleX(1)'; bar.style.transform='scaleX(1)';
  setTimeout(function(){ bar.style.webkitTransition='-webkit-transform '+ms+'ms linear'; bar.style.transition='transform '+ms+'ms linear'; bar.style.webkitTransform='scaleX(0)'; bar.style.transform='scaleX(0)'; },20);
  hideT=setTimeout(closePop,ms); }
-function closePop(){ clearTimeout(hideT); POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
+function closePop(){ clearTimeout(hideT); if(LIVE){ LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } var cb=$('camBox'); if(cb) cb.innerHTML=''; } POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
 function btn(txt,fn,cls){ var b=document.createElement('button'); b.className='b'+(cls?' '+cls:''); b.innerHTML=txt; b.onclick=function(e){ e.stopPropagation(); fn(); }; return b; }
 function row(btns){ var r=document.createElement('div'); r.className='row'; for(var i=0;i<btns.length;i++) r.appendChild(btns[i]); return r; }
 function stateTxt(d,s){
@@ -562,8 +571,8 @@ function openPop(id){
   var im=document.createElement('div'); im.style.cssText='height:190px;border-radius:10px;background:#11151b center/cover no-repeat;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;color:#6c7586;font-size:15px';
   if(s.img){ im.style.backgroundImage='url('+s.img+')'; } else im.textContent=s.ring?'zdjęcie z dzwonka…':'brak zdjęcia z dzwonka';
   if(s.last){ var lt=document.createElement('div'); lt.className='bigs'; lt.style.marginTop='6px'; lt.textContent='ostatni dzwonek: '+s.last; PC.appendChild(lt); }
-  PC.appendChild(im);
-  PC.appendChild(row([btn('Otwórz',function(){cmd(id,'unlock');done();},'pri'),btn('Na żywo',function(){cmd(id,'live');arm(30000);}),btn('Zamknij',function(){ST[id].ring=false;closePop();})]));
+  im.id='camBox'; PC.appendChild(im);
+  PC.appendChild(row([btn('Otwórz',function(){cmd(id,'unlock');done();},'pri'),btn('Na żywo',function(){ var cb=$('camBox'); if(cb){ cb.style.backgroundImage='none'; cb.textContent='łączenie z kamerą…'; } LIVE=true; cmd(id,'live'); arm(120000);}),btn('Zamknij',function(){ST[id].ring=false;closePop();})]));
  } else if(d.t==='th'||d.t==='t'){
   var b=document.createElement('div'); b.className='big'; b.textContent=(s.t!=null?s.t.toFixed(1):'--')+' °C'; PC.appendChild(b);
   if(d.t==='th'){ var b2=document.createElement('div'); b2.className='bigs'; b2.textContent='wilgotność '+(s.h!=null?Math.round(s.h):'--')+' %'; PC.appendChild(b2); }
@@ -578,7 +587,7 @@ POP.onclick=function(e){ e.stopPropagation(); arm(6000); };
 
 /* ===== Komendy ===== */
 function cmd(id,c,v){
- if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url) window.open(j.url,'_blank'); setTimeout(poll,600); },function(){ setTimeout(poll,600); }); return; }
+ if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url) showLive(j.url); else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu'; LIVE=false; } setTimeout(poll,600); },function(){ setTimeout(poll,600); }); return; }
  var s=ST[id];
  if(id==='domofon'){ if(c==='unlock'){ s.ring=false; var dd=ST.drzwi; dd.open=true; setTimeout(function(){ dd.open=false; drawDevs(); },3000); } }
  else if(id==='brama'&&c==='toggle'){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
