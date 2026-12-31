@@ -409,6 +409,21 @@ static bool sendCmd(const String& tid, JsonDocument& cmds)
     serializeJson(cmds, body);
     JsonDocument d;
     bool ok = tuya("POST", "/v1.0/iot-03/devices/" + tid + "/commands", body, d);
+    if (!ok) {
+        // część urządzeń nie przyjmuje komend „standardowych” – próba przez model rzeczy (shadow properties)
+        JsonDocument pr;
+        for (JsonObject c : cmds["commands"].as<JsonArray>()) pr[(const char*)c["code"]] = c["value"];
+        String props;
+        serializeJson(pr, props);
+        JsonDocument b2;
+        b2["properties"] = props;
+        String body2;
+        serializeJson(b2, body2);
+        JsonDocument d2;
+        String e1 = lastErr;
+        ok = tuya("POST", "/v2.0/cloud/thing/" + tid + "/shadow/properties/issue", body2, d2);
+        if (!ok) lastErr = e1 + " | " + lastErr;
+    }
     if (ok) {
         Lock l(dataMtx);
         JsonObject o = raw[tid].is<JsonObject>() ? raw[tid].as<JsonObject>() : raw[tid].to<JsonObject>();
