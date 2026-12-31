@@ -396,12 +396,26 @@ static void pollOnline()
     if (!tuya("GET", "/v2.0/cloud/thing/batch?device_ids=" + ids, "", d)) return;
     lastOnlineMs = millis();
     JsonArray arr = d["result"].is<JsonArray>() ? d["result"].as<JsonArray>() : d["result"]["list"].as<JsonArray>();
-    Lock l(dataMtx);
-    for (JsonObject o : arr) {
-        const char* id = o["id"] | "";
-        if (!*id) continue;
-        if (!o["is_online"].isNull()) online[id] = o["is_online"].as<bool>();
-        else if (!o["online"].isNull()) online[id] = o["online"].as<bool>();
+    std::vector<String> off;
+    {
+        Lock l(dataMtx);
+        for (JsonObject o : arr) {
+            const char* id = o["id"] | "";
+            if (!*id) continue;
+            if (!o["is_online"].isNull()) online[id] = o["is_online"].as<bool>();
+            else if (!o["online"].isNull()) online[id] = o["online"].as<bool>();
+        }
+        for (auto& p : online) if (!p.second) off.push_back(p.first);
+    }
+    // zbiorcze zapytanie potrafi podawać „offline” dla urządzeń, które działają (np. brama) –
+    // dla takich sprawdzamy jeszcze pojedynczo
+    for (auto& id : off) {
+        JsonDocument d1;
+        if (!tuya("GET", "/v1.0/devices/" + id, "", d1)) continue;
+        JsonVariant r = d1["result"];
+        bool on = r["online"] | false;
+        if (!on) on = r["is_online"] | false;
+        if (on) { Lock l2(dataMtx); online[id] = true; }
     }
 }
 
@@ -431,6 +445,7 @@ static bool sendCmd(const String& tid, JsonDocument& cmds)
         Lock l(dataMtx);
         JsonObject o = raw[tid].is<JsonObject>() ? raw[tid].as<JsonObject>() : raw[tid].to<JsonObject>();
         for (JsonObject c : cmds["commands"].as<JsonArray>()) o[(const char*)c["code"]] = c["value"];
+        online[tid] = true;  // komenda przeszła – urządzenie jest w chmurze
         nextPollMs = millis() + 4000;  // dociągnij prawdziwy stan
     }
     return ok;
