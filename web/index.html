@@ -10,6 +10,8 @@
 /* Pisane pod stary Chrome/Samsung Internet na Androidzie 5: ES5, bez CSS gap/var() */
 html,body{margin:0;height:100%;background:#12151b;color:#e6e9ef;font-family:Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:rgba(0,0,0,0);overflow:hidden}
 #top{height:44px;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:0 12px;background:#1a1e26;border-bottom:1px solid #262b35}
+#top{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;white-space:nowrap}#top>*{-webkit-flex-shrink:0;flex-shrink:0}#top::-webkit-scrollbar{display:none}
+@media (max-width:640px){#top{padding:0 6px}#top .tbtn{padding:5px 8px;font-size:13px;margin-left:4px}#top .t{display:none}#clock{margin-left:8px}}
 #top .t{font-size:18px;font-weight:bold;margin-right:12px}
 .en,#en{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin-left:10px;cursor:pointer}
 #en .it{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;margin-right:14px;font-size:15px;white-space:nowrap}
