@@ -680,11 +680,7 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
     } else if (k == "intercom" && c == "live") {
         // dzwonek na baterii śpi – próba wybudzenia (kilka razy co 200 ms), potem chwila na start kamery
         if (!o["wireless_awake"].isNull() && !o["wireless_awake"].as<bool>()) {
-            for (int i = 0; i < 3; i++) {
-                cmd1v(tid, "wireless_awake", true);
-                delay(200);
-            }
-            delay(2500);
+            cmd1v(tid, "wireless_awake", true);  // jedno wybudzenie; na start kamery czeka odtwarzacz (ponawia co 0,3 s)
         }
         JsonDocument d;
         if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
