@@ -520,6 +520,9 @@ function showLive(url){ var cb=$('camBox'); if(!cb||SEL!=='domofon'){ window.ope
  else { function useHls(){ if(window.Hls&&Hls.isSupported()){ HLSJS=new Hls(); HLSJS.loadSource(url); HLSJS.attachMedia(v); HLSJS.on(Hls.Events.MANIFEST_PARSED,go); } else { v.src=url; go(); } }
   if(window.Hls) useHls(); else { var sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; sc.onload=useHls; sc.onerror=function(){ v.src=url; go(); }; document.head.appendChild(sc); } }
  v.onclick=function(e){ e.stopPropagation(); v.muted=!v.muted; go(); };
+ function fail(){ if(!LIVE||v._ok) return; LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.innerHTML='<div style="padding:14px;text-align:center;line-height:1.4">Kamera nie odpowiada.<br><span style="font-size:13px;color:#8b94a5">Domofon jest na baterii i śpi – podgląd przez chmurę działa tylko, gdy jest wybudzony (np. zaraz po dzwonku). Na żywo zawsze zadziała w aplikacji Tuya.</span></div>'; }
+ v.addEventListener('playing',function(){ v._ok=true; }); v.addEventListener('error',fail);
+ setTimeout(fail,25000);
  arm(120000);
 }
 function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$('bar'); bar.style.webkitTransition='none'; bar.style.transition='none'; bar.style.webkitTransform='scaleX(1)'; bar.style.transform='scaleX(1)';
