@@ -30,6 +30,9 @@ extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
 extern const char INDEX_HTML[] asm("_binary_web_index_html_start");
 extern const char SETUP_HTML[] asm("_binary_web_setup_html_start");
+// hls.js 0.14.17 (light, gzip) – odtwarzacz podglądu domofonu podawany z płytki (stary tablet nie łączy się z CDN)
+extern const uint8_t HLS_GZ[] asm("_binary_web_hls_js_gz_start");
+extern const uint8_t HLS_GZ_END[] asm("_binary_web_hls_js_gz_end");
 
 static WebServer server(80);
 static SemaphoreHandle_t dataMtx;  // stan urządzeń, konfiguracja
@@ -942,6 +945,11 @@ static void routes()
         server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
     });
     server.on("/setup", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", SETUP_HTML); });
+    server.on("/hls.js", HTTP_GET, [] {
+        server.sendHeader("Content-Encoding", "gzip");
+        server.sendHeader("Cache-Control", "max-age=31536000");
+        server.send_P(200, "application/javascript", (PGM_P)HLS_GZ, HLS_GZ_END - HLS_GZ);
+    });
 
     server.on("/api/state", HTTP_GET, [] {
         JsonDocument d;
