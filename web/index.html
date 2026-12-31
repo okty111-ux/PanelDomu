@@ -217,7 +217,7 @@ var NS = 'http://www.w3.org/2000/svg';
 function el(tag, at, par){ var e=document.createElementNS(NS,tag); for(var k in at) e.setAttribute(k,at[k]); if(par) par.appendChild(e); return e; }
 function pts(a){ var s=[]; for(var i=0;i<a.length;i++) s.push(mx(a[i][0])+','+a[i][1]); return s.join(' '); }
 function $(id){ return document.getElementById(id); }
-function xhr(m,u,body,ok,err){ var r=new XMLHttpRequest(); r.open(m,u,true); r.timeout=4000;
+function xhr(m,u,body,ok,err,tmo){ var r=new XMLHttpRequest(); r.open(m,u,true); r.timeout=tmo||4000;
  r.onreadystatechange=function(){ if(r.readyState!==4) return; if(r.status===200){ try{ ok&&ok(JSON.parse(r.responseText||'{}')); }catch(e){ err&&err(); } } else err&&err(); };
  r.ontimeout=function(){}; if(body){ r.setRequestHeader('Content-Type','application/json'); r.send(JSON.stringify(body)); } else r.send(); }
 
@@ -591,7 +591,7 @@ POP.onclick=function(e){ e.stopPropagation(); arm(6000); };
 
 /* ===== Komendy ===== */
 function cmd(id,c,v){
- if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url) showLive(j.url); else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu'; LIVE=false; } setTimeout(poll,600); },function(){ setTimeout(poll,600); }); return; }
+ if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url) showLive(j.url); else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(){ if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:6000); return; }
  var s=ST[id];
  if(id==='domofon'){ if(c==='unlock'){ s.ring=false; var dd=ST.drzwi; dd.open=true; setTimeout(function(){ dd.open=false; drawDevs(); },3000); } }
  else if(id==='brama'&&c==='toggle'){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
