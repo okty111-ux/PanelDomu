@@ -506,7 +506,7 @@ static void buildState(JsonDocument& out)
         String k = p.kind;
         bool ok;
         if (k == "cover") {
-            JsonVariantConst v = firstOf(o, {"percent_state", "percent_control", "position"});
+            JsonVariantConst v = firstOf(o, {"percent_state", "percent_control", "position", "percent_state_1", "percent_control_1"});
             float pos = numVal(v, ok);
             if (ok) s["pos"] = cfg.coverInv ? 100 - pos : pos;
             else s["pos"] = 50;
@@ -600,10 +600,21 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
     JsonObjectConst o = snap.as<JsonObjectConst>();
     bool ok = false;
     if (k == "cover") {
-        if (c == "open" || c == "close" || c == "stop") ok = cmd1v(tid, "control", c.c_str());
-        else if (c == "pos") {
+        // różne sterowniki rolet używają różnych kodów – wybór na podstawie tego, co zgłasza urządzenie
+        if (c == "open" || c == "close" || c == "stop") {
+            const char* cc = "control";
+            firstOf(o, {"control", "control_1", "mach_operate"}, &cc);
+            const char* cv = c.c_str();
+            if (strcmp(cc, "mach_operate") == 0) cv = c == "open" ? "FZ" : c == "close" ? "ZZ" : "STOP";
+            ok = cmd1v(tid, cc, cv);
+            if (!ok && strcmp(cc, "control") == 0) ok = cmd1v(tid, "control_1", cv);
+        } else if (c == "pos") {
             int v = constrain((int)(val | 50), 0, 100);
-            ok = cmd1v(tid, "percent_control", cfg.coverInv ? 100 - v : v);
+            if (cfg.coverInv) v = 100 - v;
+            const char* pc = "percent_control";
+            firstOf(o, {"percent_control", "percent_control_1", "position"}, &pc);
+            ok = cmd1v(tid, pc, v);
+            if (!ok && strcmp(pc, "percent_control") == 0) ok = cmd1v(tid, "percent_control_1", v);
         }
     } else if (k == "light" || k == "fan" || k == "led") {
         if (c == "on" || c == "off") ok = cmd1v(tid, id == "sw_gar" ? "switch_1" : switchCode(o), c == "on");
