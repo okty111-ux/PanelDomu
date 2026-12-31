@@ -15,6 +15,8 @@
 #include <time.h>
 #include <map>
 #include <vector>
+#include <set>
+#include "tuyalocal.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -420,8 +422,71 @@ static void pollOnline()
 }
 
 // wysłanie komend; po sukcesie zapisuje wartości lokalnie, żeby panel od razu pokazał zmianę
+// ---- sterowanie lokalne (dla urządzeń poza pulą sterowalnych w chmurze)
+static std::set<String> localOnly;   // urządzenia, którym chmura odmawia sterowania
+
+static bool localInfo(const String& tid, tl::Info& out)
+{
+    {
+        Lock l(dataMtx);
+        auto it = tl::infos.find(tid);
+        if (it != tl::infos.end() && it->second.key.length() == 16 && !it->second.dp.empty()) { out = it->second; return true; }
+        if (it != tl::infos.end() && millis() - it->second.triedMs < 60000) return false;
+    }
+    tl::Info inf;
+    inf.triedMs = millis();
+    JsonDocument d;
+    if (tuya("GET", "/v1.0/devices/" + tid, "", d)) inf.key = (const char*)(d["result"]["local_key"] | "");
+    JsonDocument m;
+    if (tuya("GET", "/v2.0/cloud/thing/" + tid + "/model", "", m)) {
+        JsonDocument md;
+        if (!deserializeJson(md, (const char*)(m["result"]["model"] | "{}"))) {
+            for (JsonObject sv : md["services"].as<JsonArray>())
+                for (JsonObject pr : sv["properties"].as<JsonArray>()) {
+                    const char* c = pr["code"] | "";
+                    if (*c) inf.dp[c] = pr["abilityId"] | 0;
+                }
+        }
+    }
+    Lock l(dataMtx);
+    tl::infos[tid] = inf;
+    out = inf;
+    return inf.key.length() == 16 && !inf.dp.empty();
+}
+
+static bool localCmd(const String& tid, JsonDocument& cmds)
+{
+    tl::Info inf;
+    if (!localInfo(tid, inf)) { tl::lastErr = inf.key.length() != 16 ? "chmura nie podała klucza lokalnego" : "brak listy DP"; return false; }
+    String ip, ver;
+    {
+        xSemaphoreTake(tl::mtx, portMAX_DELAY);
+        auto it = tl::devs.find(tid);
+        if (it != tl::devs.end()) { ip = it->second.ip; ver = it->second.ver; }
+        xSemaphoreGive(tl::mtx);
+    }
+    if (!ip.length()) { tl::lastErr = "urządzenie nie ogłosiło się jeszcze w sieci lokalnej"; return false; }
+    JsonDocument dps;
+    for (JsonObject c : cmds["commands"].as<JsonArray>()) {
+        const char* code = c["code"] | "";
+        auto it = inf.dp.find(code);
+        if (it == inf.dp.end() || !it->second) { tl::lastErr = String("brak DP dla ") + code; return false; }
+        dps[String(it->second)] = c["value"];
+    }
+    return tl::sendDps(tid, ip, ver, inf.key, dps.as<JsonObjectConst>());
+}
+
 static bool sendCmd(const String& tid, JsonDocument& cmds)
 {
+    if (localOnly.count(tid) && tl::seen(tid, 600000)) {
+        if (localCmd(tid, cmds)) {
+            Lock l(dataMtx);
+            JsonObject o = raw[tid].is<JsonObject>() ? raw[tid].as<JsonObject>() : raw[tid].to<JsonObject>();
+            for (JsonObject c : cmds["commands"].as<JsonArray>()) o[(const char*)c["code"]] = c["value"];
+            nextPollMs = millis() + 4000;
+            return true;
+        }
+    }
     String body;
     serializeJson(cmds, body);
     JsonDocument d;
@@ -440,6 +505,13 @@ static bool sendCmd(const String& tid, JsonDocument& cmds)
         String e1 = lastErr;
         ok = tuya("POST", "/v2.0/cloud/thing/" + tid + "/shadow/properties/issue", body2, d2);
         if (!ok) lastErr = e1 + " | " + lastErr;
+    }
+    if (!ok && (lastErr.indexOf("1106") >= 0 || lastErr.indexOf("60001001") >= 0 || lastErr.indexOf("permission") >= 0)) {
+        // chmura odmawia sterowania (limit puli) – wysyłamy w sieci lokalnej
+        String ce = lastErr;
+        localOnly.insert(tid);
+        ok = localCmd(tid, cmds);
+        lastErr = ok ? "" : ("lokalnie: " + tl::lastErr + " (chmura: " + ce + ")");
     }
     if (ok) {
         Lock l(dataMtx);
@@ -534,7 +606,7 @@ static void buildState(JsonDocument& out)
         JsonObjectConst o = raw[tid].as<JsonObjectConst>();
         JsonObject s = out[p.id].to<JsonObject>();
         auto on = online.find(tid);
-        if (on != online.end() && !on->second) s["offline"] = true;
+        if (on != online.end() && !on->second && !tl::seen(tid)) s["offline"] = true;
         if (o.isNull() && everPolled) s["offline"] = true;
         String k = p.kind;
         bool ok;
@@ -1124,6 +1196,28 @@ static void routes()
         }
     });
 
+    server.on("/api/local", HTTP_GET, [] {
+        JsonDocument d;
+        xSemaphoreTake(tl::mtx, portMAX_DELAY);
+        for (auto& p : tl::devs) {
+            JsonObject o = d["devices"][p.first].to<JsonObject>();
+            o["ip"] = p.second.ip;
+            o["ver"] = p.second.ver;
+            o["age_s"] = (millis() - p.second.seen) / 1000;
+        }
+        xSemaphoreGive(tl::mtx);
+        {
+            Lock l(dataMtx);
+            for (auto& p : tl::infos) {
+                JsonObject o = d["info"][p.first].to<JsonObject>();
+                o["key"] = p.second.key.length() == 16;
+                o["dps"] = (int)p.second.dp.size();
+            }
+        }
+        for (auto& t : localOnly) d["local_only"].add(t);
+        d["last_error"] = tl::lastErr;
+        sendJson(d);
+    });
     server.on("/api/raw", HTTP_GET, [] {
         JsonDocument d;
         {
@@ -1217,6 +1311,7 @@ void setup()
     MDNS.addService("http", "tcp", 80);
     routes();
     server.begin();
+    tl::begin();
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
 }
 
