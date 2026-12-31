@@ -20,6 +20,7 @@ namespace tl {
 struct Dev {
     String ip, ver;
     uint32_t seen = 0;      // ms ostatniego ogłoszenia w sieci
+    bool found = false;     // adres znaleziony skanowaniem (urządzenie się nie ogłasza)
 };
 struct Info {
     String key;             // klucz lokalny (16 znaków)
@@ -396,9 +397,114 @@ static bool seen(const String& id, uint32_t maxAgeMs = 90000)
 {
     xSemaphoreTake(mtx, portMAX_DELAY);
     auto it = devs.find(id);
-    bool r = it != devs.end() && millis() - it->second.seen < maxAgeMs;
+    bool r = it != devs.end() && (it->second.found || millis() - it->second.seen < maxAgeMs);
     xSemaphoreGive(mtx);
     return r;
+}
+
+// ---------------------------------------------------------------- szukanie urządzenia, które się nie ogłasza
+// Próba uzgodnienia klucza (3.4/3.5) albo zapytania o stan (3.3) kluczem danego urządzenia –
+// odpowiada poprawnie tylko właściwe urządzenie.
+static String probe(const String& ip, const String& id, const uint8_t* lk)
+{
+    for (int v : {34, 35}) {
+        WiFiClient c;
+        if (!c.connect(ip.c_str(), 6668, 400)) return "";
+        uint8_t ln[16];
+        esp_fill_random(ln, 16);
+        Bytes f = v == 34 ? frame55(34, 1, 3, ecb(lk, pad(ln, 16), true), lk) : frame66(1, 3, Bytes(ln, ln + 16), lk);
+        c.write(f.data(), f.size());
+        Msg r = readMsg(c, v, lk, 1500);
+        c.stop();
+        if (!r.ok) continue;
+        Bytes pl = r.data;
+        if (v == 34) {
+            if (pl.size() % 16 == 4) pl.erase(pl.begin(), pl.begin() + 4);
+            pl = ecb(lk, pl, false);
+            unpad(pl);
+        } else if (pl.size() == 52) pl.erase(pl.begin(), pl.begin() + 4);
+        if (pl.size() < 48) continue;
+        uint8_t h[32];
+        hmac(lk, 16, ln, 16, h);
+        if (memcmp(h, &pl[16], 32) == 0) return v == 34 ? "3.4" : "3.5";
+    }
+    WiFiClient c;
+    if (!c.connect(ip.c_str(), 6668, 400)) return "";
+    String js = "{\"gwId\":\"" + id + "\",\"devId\":\"" + id + "\",\"uid\":\"" + id + "\",\"t\":\"" + String((uint32_t)time(nullptr)) + "\"}";
+    Bytes f = frame55(33, 1, 10, ecb(lk, pad((const uint8_t*)js.c_str(), js.length()), true), lk);
+    c.write(f.data(), f.size());
+    Msg r = readMsg(c, 33, lk, 1500);
+    c.stop();
+    if (!r.ok) return "";
+    Bytes pl = r.data;
+    if (pl.size() % 16 == 4) pl.erase(pl.begin(), pl.begin() + 4);
+    if (pl.size() >= 15 && memcmp(pl.data(), "3.3", 3) == 0) pl.erase(pl.begin(), pl.begin() + 15);
+    pl = ecb(lk, Bytes(pl.begin(), pl.begin() + (pl.size() / 16) * 16), false);
+    unpad(pl);
+    if (!pl.empty() && pl[0] == '{') return "3.3";
+    return "";
+}
+
+static volatile bool scanning = false;
+static String scanId, scanKey, scanMsg;
+
+static void scanTask(void*)
+{
+    String id = scanId;
+    uint8_t lk[16];
+    memcpy(lk, scanKey.c_str(), 16);
+    IPAddress me = WiFi.localIP(), mask = WiFi.subnetMask();
+    std::vector<String> known;
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    for (auto& p : devs) known.push_back(p.second.ip);
+    xSemaphoreGive(mtx);
+    String hit, ver;
+    int last = mask[3] == 0 ? 254 : 254;
+    for (int i = 1; i <= last && !hit.length(); i++) {
+        IPAddress a(me[0], me[1], me[2], i);
+        if (a == me) continue;
+        String ip = a.toString();
+        bool k = false;
+        for (auto& q : known) if (q == ip) { k = true; break; }
+        if (k) continue;
+        scanMsg = "szukam bramy w sieci lokalnej… " + ip;
+        WiFiClient c;
+        if (!c.connect(ip.c_str(), 6668, 150)) continue;
+        c.stop();
+        ver = probe(ip, id, lk);
+        if (ver.length()) hit = ip;
+    }
+    if (hit.length()) {
+        xSemaphoreTake(mtx, portMAX_DELAY);
+        Dev& d = devs[id];
+        d.ip = hit;
+        d.ver = ver;
+        d.seen = millis();
+        d.found = true;
+        xSemaphoreGive(mtx);
+        scanMsg = "znaleziono " + hit + " (wersja " + ver + ")";
+    } else {
+        scanMsg = "nie znaleziono urządzenia w sieci " + String(me[0]) + "." + String(me[1]) + "." + String(me[2]) + ".x";
+    }
+    scanning = false;
+    vTaskDelete(nullptr);
+}
+
+static void startScan(const String& id, const String& key)
+{
+    if (scanning || key.length() != 16) return;
+    scanning = true;
+    scanId = id;
+    scanKey = key;
+    xTaskCreate(scanTask, "tuyascan", 8192, nullptr, 1, nullptr);
+}
+
+static void forget(const String& id)
+{
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    auto it = devs.find(id);
+    if (it != devs.end() && it->second.found) devs.erase(it);
+    xSemaphoreGive(mtx);
 }
 
 }  // namespace tl

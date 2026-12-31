@@ -465,7 +465,11 @@ static bool localCmd(const String& tid, JsonDocument& cmds)
         if (it != tl::devs.end()) { ip = it->second.ip; ver = it->second.ver; }
         xSemaphoreGive(tl::mtx);
     }
-    if (!ip.length()) { tl::lastErr = "urządzenie nie ogłosiło się jeszcze w sieci lokalnej"; return false; }
+    if (!ip.length()) {
+        tl::startScan(tid, inf.key);
+        tl::lastErr = tl::scanMsg.length() ? tl::scanMsg : String("szukam urządzenia w sieci lokalnej – spróbuj za minutę");
+        return false;
+    }
     JsonDocument dps;
     for (JsonObject c : cmds["commands"].as<JsonArray>()) {
         const char* code = c["code"] | "";
@@ -473,12 +477,14 @@ static bool localCmd(const String& tid, JsonDocument& cmds)
         if (it == inf.dp.end() || !it->second) { tl::lastErr = String("brak DP dla ") + code; return false; }
         dps[String(it->second)] = c["value"];
     }
-    return tl::sendDps(tid, ip, ver, inf.key, dps.as<JsonObjectConst>());
+    bool r = tl::sendDps(tid, ip, ver, inf.key, dps.as<JsonObjectConst>());
+    if (!r && tl::lastErr.startsWith("brak połączenia")) tl::forget(tid);  // adres się zmienił – następnym razem szukamy od nowa
+    return r;
 }
 
 static bool sendCmd(const String& tid, JsonDocument& cmds)
 {
-    if (localOnly.count(tid) && tl::seen(tid, 600000)) {
+    if (localOnly.count(tid)) {
         if (localCmd(tid, cmds)) {
             Lock l(dataMtx);
             JsonObject o = raw[tid].is<JsonObject>() ? raw[tid].as<JsonObject>() : raw[tid].to<JsonObject>();
@@ -1216,6 +1222,8 @@ static void routes()
         }
         for (auto& t : localOnly) d["local_only"].add(t);
         d["last_error"] = tl::lastErr;
+        d["scan"] = tl::scanMsg;
+        d["scanning"] = (bool)tl::scanning;
         sendJson(d);
     });
     server.on("/api/raw", HTTP_GET, [] {
