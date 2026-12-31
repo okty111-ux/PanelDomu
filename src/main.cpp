@@ -685,8 +685,15 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
             }
         } else if (cfg.gateCmd == 2) {
             ok = cmd1v(cfg.tid[devIndex("przycisk")], "switch_1", true);
+        } else if (!o["door_control_1"].isNull()) {
+            // sterownik bramy Tuya: polecenie „open”/„close” wg czujnika (switch_1 bywa stale włączony i nic nie robi)
+            JsonDocument st;
+            buildState(st);
+            bool isOpen = st["brama"]["open"] | false;
+            ok = cmd1v(tid, "door_control_1", isOpen ? "close" : "open");
         } else {
-            ok = cmd1v(tid, "switch_1", true);
+            bool cur = o["switch_1"] | false;
+            ok = cmd1v(tid, "switch_1", !cur);
         }
         if (ok) {
             JsonDocument s;
