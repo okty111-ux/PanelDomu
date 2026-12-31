@@ -697,6 +697,61 @@ static void buildState(JsonDocument& out)
 }
 
 // ------------------------------------------------------------------ obsługa komend z panelu
+// ---- sceny „Dotknij, aby uruchomić” z aplikacji Tuya (działają mimo limitu puli sterowalnych urządzeń)
+static String homeId;
+static String sceneErr;
+static JsonDocument sceneList;   // [{id,name}]
+static uint32_t sceneListMs = 0;
+
+static bool loadScenes()
+{
+    if (sceneListMs && millis() - sceneListMs < 300000) return true;
+    if (!homeId.length()) {
+        String uid;
+        for (int i = 0; i < NDEV && !uid.length(); i++) {
+            if (!cfg.tid[i].length()) continue;
+            JsonDocument d;
+            if (tuya("GET", "/v1.0/devices/" + cfg.tid[i], "", d)) uid = (const char*)(d["result"]["uid"] | "");
+        }
+        if (!uid.length()) { sceneErr = "brak uid konta: " + lastErr; return false; }
+        JsonDocument h;
+        if (!tuya("GET", "/v1.0/users/" + uid + "/homes", "", h)) { sceneErr = "lista domów: " + lastErr; return false; }
+        JsonVariant r = h["result"];
+        JsonVariant first = r.is<JsonArray>() ? r[0] : r["list"][0];
+        homeId = String((long long)(first["home_id"] | 0LL));
+        if (homeId == "0") { homeId = ""; sceneErr = "nie znaleziono domu w koncie Tuya"; return false; }
+    }
+    JsonDocument sc;
+    if (!tuya("GET", "/v1.1/homes/" + homeId + "/scenes", "", sc)) { sceneErr = "lista scen: " + lastErr; return false; }
+    sceneList.clear();
+    JsonArray out = sceneList.to<JsonArray>();
+    JsonVariant r = sc["result"];
+    JsonArray arr = r.is<JsonArray>() ? r.as<JsonArray>() : r["list"].as<JsonArray>();
+    for (JsonObject x : arr) {
+        JsonObject o = out.add<JsonObject>();
+        o["id"] = x["scene_id"] | x["id"] | "";
+        o["name"] = x["name"] | "";
+    }
+    sceneListMs = millis();
+    return true;
+}
+
+static bool runScene(const char* key)
+{
+    if (!loadScenes()) return false;
+    String id;
+    for (JsonObject x : sceneList.as<JsonArray>()) {
+        String n = x["name"] | "";
+        n.toLowerCase();
+        if (n.indexOf(key) >= 0) { id = (const char*)(x["id"] | ""); break; }
+    }
+    if (!id.length()) { sceneErr = String("brak sceny z nazwą zawierającą „") + key + "” w aplikacji Tuya"; return false; }
+    JsonDocument d;
+    if (!tuya("POST", "/v1.0/homes/" + homeId + "/scenes/" + id + "/trigger", "", d)) { sceneErr = "uruchomienie sceny: " + lastErr; return false; }
+    sceneErr = "";
+    return true;
+}
+
 static String handleCommand(const String& id, const String& c, JsonVariantConst val, String& url)
 {
     int i = devIndex(id);
@@ -772,6 +827,12 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         } else {
             bool cur = o["switch_1"] | false;
             ok = cmd1v(tid, "switch_1", !cur);
+        }
+        if (!ok && cfg.gateCmd == 0) {
+            // chmura i sieć lokalna zawiodły – scena „Brama” z aplikacji Tuya
+            String e = lastErr;
+            ok = runScene("brama");
+            lastErr = ok ? "" : ("scena: " + sceneErr + " | " + e);
         }
         if (ok) {
             JsonDocument s;
@@ -1202,6 +1263,15 @@ static void routes()
         }
     });
 
+    server.on("/api/scenes", HTTP_GET, [] {
+        sceneListMs = 0;
+        JsonDocument d;
+        d["ok"] = loadScenes();
+        d["home"] = homeId;
+        d["error"] = sceneErr;
+        d["scenes"] = sceneList;
+        sendJson(d);
+    });
     server.on("/api/local", HTTP_GET, [] {
         JsonDocument d;
         xSemaphoreTake(tl::mtx, portMAX_DELAY);
