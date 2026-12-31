@@ -717,7 +717,7 @@ static bool loadScenes()
         JsonDocument h;
         if (!tuya("GET", "/v1.0/users/" + uid + "/homes", "", h)) { sceneErr = "lista domów: " + lastErr; return false; }
         JsonVariant r = h["result"];
-        JsonVariant first = r.is<JsonArray>() ? r[0] : r["list"][0];
+        JsonVariant first = r.is<JsonArray>() ? r[0].as<JsonVariant>() : r["list"][0].as<JsonVariant>();
         homeId = String((long long)(first["home_id"] | 0LL));
         if (homeId == "0") { homeId = ""; sceneErr = "nie znaleziono domu w koncie Tuya"; return false; }
     }
@@ -729,7 +729,9 @@ static bool loadScenes()
     JsonArray arr = r.is<JsonArray>() ? r.as<JsonArray>() : r["list"].as<JsonArray>();
     for (JsonObject x : arr) {
         JsonObject o = out.add<JsonObject>();
-        o["id"] = x["scene_id"] | x["id"] | "";
+        const char* sid = x["scene_id"] | "";
+        if (!*sid) sid = x["id"] | "";
+        o["id"] = sid;
         o["name"] = x["name"] | "";
     }
     sceneListMs = millis();
