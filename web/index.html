@@ -513,17 +513,17 @@ function drawDevs(){
 /* ===== Popup sterowania ===== */
 var SEL=null, hideT=null, POP=$('pop'), PC=$('pc');
 function devById(id){ for(var i=0;i<DEVS.length;i++) if(DEVS[i].id===id) return DEVS[i]; }
-var LIVE=false, HLSJS=null;
-function showLive(url){ var cb=$('camBox'); if(!cb||SEL!=='domofon'){ window.open(url,'_blank'); return; } cb.textContent=''; var v=document.createElement('video'); v.setAttribute('autoplay',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline',''); v.muted=true; v.controls=true; v.style.cssText='width:100%;height:100%;border-radius:10px;background:#000;object-fit:cover'; cb.appendChild(v);
+var LIVE=false, HLSJS=null, NOHLS=false;
+function showLive(url){ NOHLS=false; var cb=$('camBox'); if(!cb||SEL!=='domofon'){ window.open(url,'_blank'); return; } cb.textContent=''; var v=document.createElement('video'); v.setAttribute('autoplay',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline',''); v.muted=true; v.controls=true; v.style.cssText='width:100%;height:100%;border-radius:10px;background:#000;object-fit:cover'; cb.appendChild(v);
  function go(){ try{ var pr=v.play(); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){} }
  // strumień Tuya jest szyfrowany (AES-128) – wbudowany odtwarzacz Androida go nie odtwarza, więc najpierw hls.js
  function nativePlay(){ v.src=url; v.addEventListener('loadedmetadata',go); go(); }
- function useHls(){ if(window.Hls&&Hls.isSupported()){ HLSJS=new Hls({lowLatencyMode:true,liveSyncDurationCount:2}); HLSJS.loadSource(url); HLSJS.attachMedia(v); HLSJS.on(Hls.Events.MANIFEST_PARSED,go); HLSJS.on(Hls.Events.ERROR,function(e,d){ if(d&&d.fatal) fail(); }); } else nativePlay(); }
- if(window.Hls) useHls(); else { var sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; sc.onload=useHls; sc.onerror=nativePlay; document.head.appendChild(sc); }
+ function useHls(){ if(window.Hls&&Hls.isSupported()){ HLSJS=new Hls(OLDDEV?{}:{lowLatencyMode:true,liveSyncDurationCount:2}); HLSJS.loadSource(url); HLSJS.attachMedia(v); HLSJS.on(Hls.Events.MANIFEST_PARSED,go); HLSJS.on(Hls.Events.ERROR,function(e,d){ if(d&&d.fatal) fail(); }); } else { NOHLS=true; nativePlay(); } }
+ if(window.Hls) useHls(); else { var sc=document.createElement('script'); sc.src=OLDDEV?'https://cdn.jsdelivr.net/npm/hls.js@0.14.17/dist/hls.min.js':'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js'; sc.onload=useHls; sc.onerror=nativePlay; document.head.appendChild(sc); }
  v.onclick=function(e){ e.stopPropagation(); v.muted=!v.muted; go(); };
- function fail(){ if(!LIVE||v._ok) return; LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.innerHTML='<div style="padding:14px;text-align:center;line-height:1.4">Kamera nie odpowiada.<br><span style="font-size:13px;color:#8b94a5">Domofon jest na baterii i śpi – podgląd przez chmurę działa tylko, gdy jest wybudzony (np. zaraz po dzwonku). Na żywo zawsze zadziała w aplikacji Tuya.</span></div>'; }
+ function fail(){ if(!LIVE||v._ok) return; LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.innerHTML=NOHLS?'<div style="padding:14px;text-align:center;line-height:1.4">Ta przeglądarka nie odtwarza podglądu z kamery.<br><span style="font-size:13px;color:#8b94a5">Zaktualizuj Chrome na tablecie albo użyj Fully Kiosk Browser.</span></div>':'<div style="padding:14px;text-align:center;line-height:1.4">Kamera nie odpowiada.<br><span style="font-size:13px;color:#8b94a5">Spróbuj ponownie za chwilę. Na żywo zawsze zadziała w aplikacji Tuya.</span></div>'; }
  v.addEventListener('playing',function(){ v._ok=true; }); v.addEventListener('error',fail);
- setTimeout(fail,25000);
+ setTimeout(fail,OLDDEV?45000:25000);
  arm(120000);
 }
 function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$('bar'); bar.style.webkitTransition='none'; bar.style.transition='none'; bar.style.webkitTransform='scaleX(1)'; bar.style.transform='scaleX(1)';
