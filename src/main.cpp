@@ -797,33 +797,26 @@ static void updInstall()
     }
     updState = "downloading";
     String url = updAssetUrl;
-    esp_http_client_handle_t h = nullptr;
     int st = 0;
-    for (int hop = 0; hop < 6; hop++) {
-        esp_http_client_config_t c = {};
-        c.url = url.c_str();
-        c.crt_bundle_attach = esp_crt_bundle_attach;
-        c.timeout_ms = 20000;
-        c.buffer_size = 4096;
-        c.buffer_size_tx = 2048;
-        c.disable_auto_redirect = true;
-        c.user_agent = "PanelDomu";
-        h = esp_http_client_init(&c);
-        if (!h || esp_http_client_open(h, 0) != ESP_OK) {
-            if (h) esp_http_client_cleanup(h);
-            h = nullptr;
+    esp_http_client_config_t c = {};
+    c.url = url.c_str();
+    c.crt_bundle_attach = esp_crt_bundle_attach;
+    c.timeout_ms = 20000;
+    c.buffer_size = 4096;
+    c.buffer_size_tx = 4096;  // długie, podpisane adresy z GitHuba po przekierowaniu
+    c.user_agent = "PanelDomu";
+    esp_http_client_handle_t h = esp_http_client_init(&c);
+    for (int hop = 0; h && hop < 6; hop++) {
+        if (esp_http_client_open(h, 0) != ESP_OK) {
+            st = -1;
             break;
         }
         int64_t len = esp_http_client_fetch_headers(h);
         st = esp_http_client_get_status_code(h);
         if (st >= 300 && st < 400) {
-            char* loc = nullptr;
-            esp_http_client_get_header(h, "Location", &loc);
-            url = loc ? String(loc) : String();
+            // przekierowanie (GitHub → serwer plików): biblioteka zapamiętała Location z odpowiedzi
+            esp_http_client_set_redirection(h);
             esp_http_client_close(h);
-            esp_http_client_cleanup(h);
-            h = nullptr;
-            if (url.isEmpty()) break;
             continue;
         }
         updTotal = len > 0 ? (uint32_t)len : 0;
