@@ -808,7 +808,7 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         }
     } else if (k == "door" || (k == "intercom" && c == "unlock")) {
         ok = cmd1v(cfg.tid[devIndex("drzwi")], "switch_1", true);  // przekaźnik ma inching
-    } else if (k == "gate" && c == "toggle") {
+    } else if (k == "gate" && (c == "toggle" || c == "gopen" || c == "gclose")) {
         gateMovingUntil = 0;
         gateOpenBefore = -1;
         if (cfg.gateCmd == 1) {
@@ -822,15 +822,21 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
             ok = cmd1v(cfg.tid[devIndex("przycisk")], "switch_1", true);
         } else if (!o["door_control_1"].isNull()) {
             // sterownik bramy Tuya: polecenie „open”/„close” wg czujnika (switch_1 bywa stale włączony i nic nie robi)
-            JsonDocument st;
-            buildState(st);
-            bool isOpen = st["brama"]["open"] | false;
-            ok = cmd1v(tid, "door_control_1", isOpen ? "close" : "open");
+            // osobne polecenia otwierania i zamykania; „toggle” zgaduje kierunek z czujnika
+            bool wantOpen;
+            if (c == "gopen") wantOpen = true;
+            else if (c == "gclose") wantOpen = false;
+            else {
+                JsonDocument st;
+                buildState(st);
+                wantOpen = !(st["brama"]["open"] | false);
+            }
+            ok = cmd1v(tid, "door_control_1", wantOpen ? "open" : "close");
         } else {
             bool cur = o["switch_1"] | false;
             ok = cmd1v(tid, "switch_1", !cur);
         }
-        if (!ok && cfg.gateCmd == 0) {
+        if (!ok && cfg.gateCmd == 0 && c == "toggle") {
             // chmura i sieć lokalna zawiodły – scena „Brama” z aplikacji Tuya
             String e = lastErr;
             ok = runScene("brama");

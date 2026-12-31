@@ -567,7 +567,7 @@ function openPop(id){
   r.onchange=function(){ cmd(id,'pos',+r.value); done(); };
   PC.appendChild(r);
  } else if(d.t==='gate'){
-  PC.appendChild(row([btn(s.moving?'Stop / zmień kierunek':(s.open?'Zamknij bramę':'Otwórz bramę'),function(){cmd(id,'toggle');done();},'pri')]));
+  PC.appendChild(row([btn('▲ Otwórz',function(){cmd(id,'gopen');done();},s.open?'':'pri'),btn('▼ Zamknij',function(){cmd(id,'gclose');done();},s.open?'pri':'')]));
   var gn=document.createElement('div'); gn.className='bigs'; gn.style.marginTop='8px'; gn.textContent='Stan z czujnika otwarcia w sterowniku bramy'; PC.appendChild(gn);
  } else if(d.t==='door'){
   PC.appendChild(row([btn('Otwórz drzwi',function(){cmd(id,'open');done();},'pri')]));
@@ -607,7 +607,7 @@ function cmd(id,c,v){
  if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url) showLive(j.url); else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(j){ if(j&&j.error&&c!=='live') toast('Nie udało się: '+j.error); if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent=j&&j.error?('błąd: '+j.error):'brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:6000); return; }
  var s=ST[id];
  if(id==='domofon'){ if(c==='unlock'){ s.ring=false; var dd=ST.drzwi; dd.open=true; setTimeout(function(){ dd.open=false; drawDevs(); },3000); } }
- else if(id==='brama'&&c==='toggle'){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
+ else if(id==='brama'&&(c==='toggle'||c==='gopen'||c==='gclose')){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
  else if(id==='drzwi'&&c==='open'){ s.open=true; setTimeout(function(){ s.open=false; drawDevs(); },3000); }
  else if(c==='open') anim(id,100); else if(c==='close') anim(id,0); else if(c==='stop') clearInterval(s._a);
  else if(c==='pos') anim(id,v); else if(c==='on') s.on=true; else if(c==='off'){ s.on=false; s.left=0; }
