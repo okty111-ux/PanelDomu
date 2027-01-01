@@ -427,6 +427,7 @@ static String urlenc(const String& s)
 }
 typedef std::vector<std::pair<String, String>> KV;
 static String cloudDev;
+static String step;   // etap rozmowy z chmurą – do komunikatu błędu
 static bool cloudReq(const char* path, KV kv, const String& session, JsonDocument& out)
 {
     time_t t = time(nullptr);
@@ -451,44 +452,52 @@ static bool cloudReq(const char* path, KV kv, const String& session, JsonDocumen
         body += p.first + "=" + urlenc(p.second);
     }
     body += "&sign=" + sha256hex(String(path) + q + APP_KEY);
-    WiFiClientSecure wc;
-    wc.setInsecure();
-    HTTPClient h;
-    h.setTimeout(10000);
-    if (!h.begin(wc, String("https://mapp.appsmb.com") + path)) { err = "chmura NetHome: błąd adresu"; return false; }
-    h.addHeader("Content-Type", "application/x-www-form-urlencoded");
-    int code = h.POST(body);
-    String resp = code > 0 ? h.getString() : "";
-    h.end();
-    if (code != 200) { err = "chmura NetHome: HTTP " + String(code); return false; }
-    if (deserializeJson(out, resp)) { err = "chmura NetHome: zła odpowiedź"; return false; }
+    int code = -1;
+    String resp;
+    for (int tr = 0; tr < 3 && code <= 0; tr++) {   // pierwsze połączenie TLS czasem się nie udaje
+        if (tr) delay(1500);
+        WiFiClientSecure wc;
+        wc.setInsecure();
+        HTTPClient h;
+        h.setTimeout(12000);
+        if (!h.begin(wc, String("https://mapp.appsmb.com") + path)) continue;
+        h.addHeader("Content-Type", "application/x-www-form-urlencoded");
+        code = h.POST(body);
+        resp = code > 0 ? h.getString() : "";
+        h.end();
+    }
+    if (code != 200) { err = "chmura NetHome (" + step + "): HTTP " + String(code) + (code < 0 ? " – brak połączenia, wolna pamięć " + String(ESP.getFreeHeap() / 1024) + " kB" : ""); return false; }
+    if (deserializeJson(out, resp)) { err = "chmura NetHome (" + step + "): zła odpowiedź"; return false; }
     int ec = out["errorCode"].is<const char*>() ? atoi(out["errorCode"] | "0") : (out["errorCode"] | 0);
-    if (ec != 0) { err = "chmura NetHome: " + String((const char*)(out["msg"] | "błąd")) + " (" + String(ec) + ")"; return false; }
+    if (ec != 0) { err = "chmura NetHome (" + step + "): " + String((const char*)(out["msg"] | "błąd")) + " (" + String(ec) + ")"; return false; }
     return true;
 }
-static bool fetchToken()
+static bool tokenWith(const String& a, const String& p)
 {
-    String a = acct.length() ? acct : String("nethome+de@mailinator.com");
-    String p = acct.length() ? pass : String("password1");   // publiczne konto z biblioteki msmart-ng
     JsonDocument d;
+    step = "login id";
     if (!cloudReq("/v1/user/login/id/get", {{"loginAccount", a}}, "", d)) return false;
     String lid = d["result"]["loginId"] | "";
     JsonDocument d2;
     String pw = sha256hex(lid + sha256hex(p) + APP_KEY);
+    step = "logowanie";
     if (!cloudReq("/v1/user/login", {{"loginAccount", a}, {"password", pw}}, "", d2)) return false;
     String sid = d2["result"]["sessionId"] | "";
-    for (int e = 0; e < 2; e++) {
+    for (int e = 0; e < 4; e++) {   // oba porządki bajtów ID, z numerem urządzenia i bez
         uint8_t idb[6];
-        for (int i = 0; i < 6; i++) idb[e == 0 ? i : 5 - i] = (uint8_t)(devId >> (8 * i));
+        for (int i = 0; i < 6; i++) idb[(e & 1) == 0 ? i : 5 - i] = (uint8_t)(devId >> (8 * i));
         uint8_t hs[32];
         hashOf(MBEDTLS_MD_SHA256, idb, 6, hs);
         uint8_t ud[16];
         for (int i = 0; i < 16; i++) ud[i] = hs[i] ^ hs[16 + i];
         String udp = hexOf(ud, 16);
         JsonDocument t;
-        if (!cloudReq("/v1/iot/secure/getToken", {{"udpid", udp}, {"applianceCodes", String((unsigned long long)devId)}}, sid, t)) continue;
+        step = "klucz " + String(e + 1);
+        KV q = {{"udpid", udp}};
+        if (e < 2) q.push_back({"applianceCodes", String((unsigned long long)devId)});
+        if (!cloudReq("/v1/iot/secure/getToken", q, sid, t)) continue;
         for (JsonObject o : t["result"]["tokenlist"].as<JsonArray>()) {
-            if (String((const char*)(o["udpId"] | "")) == udp) {
+            if (String((const char*)(o["udpId"] | "")).equalsIgnoreCase(udp)) {
                 token = (const char*)(o["token"] | "");
                 key = (const char*)(o["key"] | "");
                 if (token.length() == 128 && key.length() == 64) { save(); err = ""; return true; }
@@ -496,6 +505,19 @@ static bool fetchToken()
         }
     }
     if (err.isEmpty()) err = "chmura nie podała klucza dla tego klimatyzatora";
+    return false;
+}
+static bool fetchToken()
+{
+    if (acct.length()) return tokenWith(acct, pass);
+    // publiczne konta z biblioteki msmart-ng (klucz zależy od urządzenia, nie od konta)
+    static const char* A[] = {"nethome+us@mailinator.com", "nethome+de@mailinator.com", "nethome+sea@mailinator.com"};
+    String first;
+    for (const char* a : A) {
+        if (tokenWith(a, "password1")) return true;
+        if (first.isEmpty()) first = err;
+    }
+    err = first + " | " + err;
     return false;
 }
 
@@ -601,6 +623,7 @@ static void toJson(JsonObject o)
 {
     o["ip"] = ip;
     o["ok"] = st.ok;
+    if (devId) { o["id"] = String((unsigned long long)devId); o["ver"] = ver; }
     if (st.at) {
         o["on"] = st.power;
         o["mode"] = st.mode;
