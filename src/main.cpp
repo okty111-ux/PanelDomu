@@ -17,6 +17,7 @@
 #include <vector>
 #include <set>
 #include "tuyalocal.h"
+#include "androidtv.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -1123,6 +1124,10 @@ static void routes()
     server.on("/api/state", HTTP_GET, [] {
         JsonDocument d;
         buildState(d);
+        JsonObject t = d["tv"].to<JsonObject>();
+        t["paired"] = atv::paired;
+        if (atv::power >= 0) t["on"] = atv::power == 1;
+        if (atv::err.length()) t["err"] = atv::err;
         sendJson(d);
     });
 
@@ -1134,7 +1139,20 @@ static void routes()
             return;
         }
         String url;
-        String err = handleCommand(in["id"] | "", in["cmd"] | "", in["val"], url);
+        String err;
+        if (String(in["id"] | "") == "tv") {
+            String c = in["cmd"] | "";
+            bool ok = false;
+            int kv = in["val"] | 0;
+            if (c == "pair") ok = atv::pairStart();
+            else if (c == "code") ok = atv::pairCode(String(in["val"] | ""));
+            else if (c == "key") ok = atv::session({atv::Act{kv, ""}}, false);
+            else if (c == "app") ok = atv::session({atv::Act{0, String(in["val"] | "")}}, true);
+            else if (c == "status") { atv::session({}); ok = true; }
+            else if (c == "ip") { atv::ip = String(in["val"] | ""); atv::saveState(); ok = true; }
+            if (!ok) err = atv::err.length() ? atv::err : String("błąd");
+        } else
+            err = handleCommand(in["id"] | "", in["cmd"] | "", in["val"], url);
         out["ok"] = err.isEmpty();
         if (err.length()) out["error"] = err;
         if (url.length()) out["url"] = url;
@@ -1398,6 +1416,7 @@ void setup()
     routes();
     server.begin();
     tl::begin();
+    atv::begin();
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
 }
 
