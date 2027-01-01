@@ -580,6 +580,11 @@ struct Delayed {
     uint32_t at;
 };
 static std::vector<Delayed> delayed;
+// przywrócenie głośności domofonu po sygnale otwarcia drzwi
+static const int BUZZ_VOL = 30;
+static String volRestoreTid;
+static int volRestoreVal = 100;
+static uint32_t volRestoreAt = 0;
 
 // ------------------------------------------------------------------ interpretacja stanu
 static JsonVariantConst firstOf(JsonObjectConst o, std::initializer_list<const char*> codes, const char** found = nullptr)
@@ -850,15 +855,29 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
             // krótki sygnał buzzera w domofonie jako potwierdzenie otwarcia
             String dt = cfg.tid[devIndex("domofon")];
             const char* bc = "siren_switch";
+            int vol = -1;
             {
                 Lock l(dataMtx);
                 JsonObjectConst ob = raw[dt].as<JsonObjectConst>();
                 firstOf(ob, {"siren_switch", "buzzer_switch", "alarm_siren_switch", "siren"}, &bc);
+                if (ob["basic_device_volume"].is<int>()) vol = ob["basic_device_volume"].as<int>();
+                if (volRestoreAt) vol = volRestoreVal;  // poprzednie ściszenie jeszcze nie cofnięte
             }
             String e0 = lastErr;
-            if (dt.length() && cmd1v(dt, bc, true)) {
-                delay(100);
-                cmd1v(dt, bc, false);
+            if (dt.length()) {
+                // sygnał ciszej: na chwilę zmniejszamy głośność domofonu, potem przywracamy
+                bool quiet = vol > BUZZ_VOL && cmd1v(dt, "basic_device_volume", BUZZ_VOL);
+                if (cmd1v(dt, bc, true)) {
+                    delay(100);
+                    cmd1v(dt, bc, false);
+                }
+                if (quiet) {
+                    Lock l(dataMtx);
+                    volRestoreTid = dt;
+                    volRestoreVal = vol;
+                    volRestoreAt = millis() + 3500;
+                    if (!volRestoreAt) volRestoreAt = 1;
+                }
             }
             lastErr = e0;
         }
@@ -1133,6 +1152,19 @@ static void bgTask(void*)
             }
         }
         for (auto& d : due) cmd1v(d.tid, d.code.c_str(), d.val);
+        if (volRestoreAt && (int32_t)(now - volRestoreAt) >= 0) {
+            String t;
+            int v;
+            {
+                Lock l(dataMtx);
+                t = volRestoreTid;
+                v = volRestoreVal;
+                volRestoreAt = 0;
+            }
+            String e0 = lastErr;
+            cmd1v(t, "basic_device_volume", v);
+            lastErr = e0;
+        }
         // zawór: wyłącz po czasie, jeśli urządzenie samo nie ma odliczania
         if (valveOffAt && (int32_t)(now - valveOffAt) >= 0) {
             valveOffAt = 0;
