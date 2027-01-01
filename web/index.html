@@ -577,7 +577,8 @@ function startLive(id){ var cb=$('camBox'); LT0=Date.now(); if(cb){ cb.style.bac
  WARM.last=Date.now();
  if(WARM.url&&Date.now()-WARM.okAt<10000){ LIVEINFO='strumień rozgrzany'+(WARM.t?' od '+Math.round((Date.now()-WARM.t)/1000)+' s':''); showLive(WARM.url); }
  else if(WARM.always&&!OLDDEV&&(WARM.why=(!WARM.url?(WARM.busy?'dopiero się uruchamia':'brak adresu strumienia'):'ostatnia odpowiedź '+Math.round((Date.now()-WARM.okAt)/1000)+' s temu'),false)){}
- else if(window.RTCPeerConnection&&!OLDDEV&&!DEMO&&!RTCOFF) startRtc(id); else cmd(id,'live'); arm(120000); }
+ else if(window.RTCPeerConnection&&!OLDDEV&&!DEMO&&!RTCOFF) startRtc(id); else if(DEMO) cmd(id,'live'); else liveFromAlloc(); LIVERETRY=0; arm(120000); }
+var LIVERETRY=0;
 /* WebRTC – obraz prosto z kamery (jak w aplikacji Tuya); przy niepowodzeniu zapasowo HLS */
 var RTC=null, RTCOFF=true, LIVEINFO='';   /* dzwonek nie obsługuje WebRTC (Tuya 115029) */
 function rtcStop(){ var R=RTC; if(!R) return; RTC=null; clearInterval(R.poll); clearInterval(R.lt); clearTimeout(R.tmo); try{ if(R.pc) R.pc.close(); }catch(e){} if(R.sid) xhr('POST','api/rtc/stop',{sid:R.sid}); }
@@ -621,7 +622,9 @@ function showLive(url){ NOHLS=false; var cb=$('camBox'); if(!cb||SEL!=='domofon'
  function useHls(){ if(window.Hls&&Hls.isSupported()){ var cfg={liveSyncDurationCount:1,maxBufferLength:6,startFragPrefetch:true,manifestLoadingMaxRetry:80,manifestLoadingRetryDelay:300,manifestLoadingMaxRetryTimeout:1000,levelLoadingMaxRetry:80,levelLoadingMaxRetryTimeout:1000,levelLoadingRetryDelay:300,fragLoadingMaxRetry:10,fragLoadingRetryDelay:300};    HLSJS=new Hls(cfg); HLSJS.loadSource(url); HLSJS.attachMedia(v); HLSJS.on(Hls.Events.MANIFEST_PARSED,go); HLSJS.on(Hls.Events.ERROR,function(e,d){ if(d){ HLSERR=(d.details||d.type||'')+(d.response&&d.response.code!==undefined?' '+d.response.code:''); if(d.fatal) fail(); } }); } else { NOHLS=true; nativePlay(); } }
  loadHls(function(ok){ if(!LIVE) return; if(ok) useHls(); else { HLSERR='brak hls.js (internet?)'; nativePlay(); } });
  v.onclick=function(e){ e.stopPropagation(); v.muted=!v.muted; go(); };
- function fail(){ if(!LIVE||v._ok) return; LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.innerHTML=NOHLS?'<div style="padding:14px;text-align:center;line-height:1.4">Ta przeglądarka nie odtwarza podglądu z kamery.<br><span style="font-size:13px;color:#8b94a5">Zaktualizuj Chrome na tablecie albo użyj Fully Kiosk Browser.'+(HLSERR?'<br>('+HLSERR+')':'')+'</span></div>':'<div style="padding:14px;text-align:center;line-height:1.4">Kamera nie odpowiada.<br><span style="font-size:13px;color:#8b94a5">Spróbuj ponownie za chwilę. Na żywo zawsze zadziała w aplikacji Tuya.'+(HLSERR?'<br>('+HLSERR+')':'')+'</span></div>'; }
+ function fail(){ if(!LIVE||v._ok) return;
+  if(!LIVERETRY&&!NOHLS&&!DEMO){ LIVERETRY=1; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.textContent='łączenie z kamerą… (ponowna próba)'; WARM.why='poprzedni adres wygasł'; if(url===WARM.url) warmStop(); liveFromAlloc(); return; }
+  LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } cb.innerHTML=NOHLS?'<div style="padding:14px;text-align:center;line-height:1.4">Ta przeglądarka nie odtwarza podglądu z kamery.<br><span style="font-size:13px;color:#8b94a5">Zaktualizuj Chrome na tablecie albo użyj Fully Kiosk Browser.'+(HLSERR?'<br>('+HLSERR+')':'')+'</span></div>':'<div style="padding:14px;text-align:center;line-height:1.4">Kamera nie odpowiada.<br><span style="font-size:13px;color:#8b94a5">Spróbuj ponownie za chwilę. Na żywo zawsze zadziała w aplikacji Tuya.'+(HLSERR?'<br>('+HLSERR+')':'')+'</span></div>'; }
  var inf=null, tP=0; v.addEventListener('playing',function(){ if(v._ok) return; v._ok=true; tP=(Date.now()-LT0)/1000; inf=document.createElement('div'); inf.className='bigs'; inf.style.cssText='margin-top:4px;opacity:.6;font-size:11px;text-align:center'; inf.textContent='start po '+tP.toFixed(1)+' s · '+LIVEINFO; if(cb.parentNode) cb.parentNode.insertBefore(inf,cb.nextSibling); });
  v.addEventListener('timeupdate',function(){ if(inf&&!v._flow&&v.currentTime>1.5&&v.readyState>=3){ v._flow=true; inf.textContent='start po '+tP.toFixed(1)+' s, obraz płynie po '+((Date.now()-LT0)/1000).toFixed(1)+' s · '+LIVEINFO; } }); v.addEventListener('error',fail);
  setTimeout(fail,OLDDEV?45000:25000);
@@ -857,7 +860,15 @@ setInterval(function(){ if(WARM.always&&!WARM.iv) warmStart(); },10000);
 document.addEventListener('visibilitychange',function(){ if(document.hidden) return; if(WARM.iv&&Date.now()-WARM.okAt>15000) warmStop(); WARM.tried=0; WARM.last=Date.now(); warmStart(); });
 function warmStop(){ clearInterval(WARM.iv); WARM.iv=null; WARM.url=''; }
 function warmStart(){ if(DEMO||OLDDEV||WARM.busy||WARM.iv) return; var n=Date.now(); if(n-WARM.tried<(WARM.always?10000:60000)) return; WARM.tried=n; WARM.busy=true;
- xhr('POST','api/cmd',{id:'domofon',cmd:'live'},function(j){ WARM.busy=false; if(!j||!j.url) return; warmUse(j.url); },function(){ WARM.busy=false; },20000); }
+ liveAlloc(null); }
+/* jedno uruchomienie strumienia naraz: podgląd i rozgrzewanie czekają na ten sam wynik (drugie unieważniłoby pierwsze) */
+var ALLOCQ=[];
+function liveAlloc(cb){ if(cb) ALLOCQ.push(cb); if(liveAlloc.busy) return; liveAlloc.busy=true; WARM.busy=true;
+ xhr('POST','api/cmd',{id:'domofon',cmd:'live'},function(j){ liveAlloc.busy=false; WARM.busy=false; var q=ALLOCQ; ALLOCQ=[];
+  if(j&&j.url){ WARM.info=j.info||''; warmUse(j.url); WARM.okAt=Date.now(); }
+  for(var i=0;i<q.length;i++) q[i](j&&j.url?j.url:'', j); },
+ function(e){ liveAlloc.busy=false; WARM.busy=false; var q=ALLOCQ; ALLOCQ=[]; for(var i=0;i<q.length;i++) q[i]('', e); },20000); }
+function liveFromAlloc(){ liveAlloc(function(url,j){ if(!LIVE||SEL!=='domofon') return; if(url){ LIVEINFO=(WARM.info||'')+(WARM.why?' · nierozgrzany: '+WARM.why:''); WARM.why=''; showLive(url); } else { var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – '+((j&&(j.error||j.err))||'spróbuj ponownie'); LIVE=false; } }); }
 /* jeden adres strumienia dla podglądu i rozgrzewania – każde nowe uruchomienie w Tuya unieważnia poprzedni adres */
 function warmUse(url){ if(OLDDEV||DEMO) return; if(WARM.url!==url){ WARM.url=url; WARM.t=Date.now(); }
  if(WARM.iv) return;
