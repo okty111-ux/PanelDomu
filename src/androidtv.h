@@ -387,10 +387,33 @@ static bool session(const std::vector<Act>& acts, bool powerOn = false)
         if (a.link.length()) { B l; fStr(l, 1, a.link); fMsg(m, 90, l); }
         else { B k; fVar(k, 1, a.key); fVar(k, 2, 3); fMsg(m, 10, k); }
         sendMsg(c, m);
-        if (a.key == 26) power = power == 1 ? 0 : 1;
         delay(120);
     }
     // krótko obsługujemy odpowiedzi (ping), żeby telewizor zdążył wykonać polecenia
+    // po przycisku zasilania czekamy na zgłoszenie nowego stanu; gdy telewizor go zignorował,
+    // wysyłamy jawne „uśpij” (223) albo „obudź” (224)
+    bool pw = false;
+    for (auto& a : acts) if (a.key == 26) pw = true;
+    int before = power;
+    if (pw) {
+        uint32_t tw = millis();
+        while (millis() - tw < 2500 && power == before) {
+            B r;
+            if (!readMsg(c, r, 300)) continue;
+            std::vector<Field> fs;
+            if (parse(r.data(), r.size(), fs)) {
+                parseInfo(fs);
+                if (const Field* st = get(fs, 40)) { std::vector<Field> sf; parse(st->p, st->n, sf); const Field* v = get(sf, 1); power = (v && v->v) ? 1 : 0; }
+                if (const Field* p = get(fs, 8)) { std::vector<Field> pf; parse(p->p, p->n, pf); const Field* v = get(pf, 1); B pr; fVar(pr, 1, v ? v->v : 0); B m; fMsg(m, 9, pr); sendMsg(c, m); }
+            }
+        }
+        if (power == before && before >= 0) {
+            B k; fVar(k, 1, before == 1 ? 223 : 224); fVar(k, 2, 3);
+            B m; fMsg(m, 10, k);
+            sendMsg(c, m);
+            power = before == 1 ? 0 : 1;
+        }
+    }
     uint32_t t1 = millis();
     while (millis() - t1 < (acts.empty() ? 1200u : 500u)) {
         B r;
