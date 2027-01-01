@@ -627,6 +627,7 @@ static float numVal(JsonVariantConst v, bool& ok)
 static String lastRingVal;
 static uint32_t ringUntil = 0, motionUntil = 0;
 static uint32_t ringSeq = 0, motionSeq = 0;   // liczniki zdarzeń (panel otwiera podgląd przy nowym)
+static String bellDiag;   // ostatnie wiadomości z domofonu: kod i opóźnienie chmury – do diagnostyki
 
 // zmiana stanu wypchnięta przez chmurę (kolejka wiadomości): zapis do stanu i wykrycie dzwonka / ruchu
 static void onPushStatus(const String& dev, JsonArrayConst st)
@@ -651,6 +652,19 @@ static void onPushStatus(const String& dev, JsonArrayConst st)
             }
             o[code] = it["value"];
             if (!isBell) continue;
+            {
+                // opóźnienie: czas zdarzenia w urządzeniu (ms lub s) a chwila odebrania na płytce
+                double t = it["time"] | (it["t"] | 0.0);
+                if (t > 1e12) t /= 1000.0;
+                time_t nowS = time(nullptr);
+                String d = c;
+                if (t > 1.6e9 && nowS > 1700000000) d += " +" + String((double)nowS - t, 0) + "s";
+                struct tm tm;
+                localtime_r(&nowS, &tm);
+                char hb[10];
+                strftime(hb, sizeof hb, "%H:%M:%S", &tm);
+                bellDiag = String(hb) + " " + d + (bellDiag.length() ? " | " + bellDiag.substring(0, 90) : "");
+            }
             if (c == "doorbell_active" || c == "doorbell_pic") ring = true;
             else if (c == "movement_detect_pic" || c == "alarm_message") motion = true;
             else if (c == "initiative_message") {
@@ -786,6 +800,7 @@ static void buildState(JsonDocument& out)
             if (mq::err.length()) m["err"] = mq::err;
             m["heap"] = ESP.getFreeHeap() / 1024;
             m["blk"] = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024;
+            if (bellDiag.length()) m["last"] = bellDiag;
         }
     }
     if (fusionOk && !energy.isNull()) {
