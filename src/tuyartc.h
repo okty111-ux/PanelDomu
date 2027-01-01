@@ -14,6 +14,8 @@ namespace rtc {
 
 typedef bool (*ApiFn)(const char* method, const String& path, const String& body, JsonDocument& out);
 static ApiFn api = nullptr;
+static String (*apiErr)() = nullptr;   // treść ostatniego błędu chmury
+static String ae() { return apiErr ? String(" – ") + apiErr() : String(""); }
 
 static SemaphoreHandle_t mtx;       // dostęp do połączenia MQTT
 static SemaphoreHandle_t qmtx;      // kolejka wiadomości dla przeglądarki
@@ -110,7 +112,7 @@ static bool loadUid(const String& devId)
 {
     if (uid.length()) return true;
     JsonDocument d;
-    if (!api("GET", "/v1.0/devices/" + devId, "", d)) { err = "uid: brak odpowiedzi chmury"; return false; }
+    if (!api("GET", "/v1.0/devices/" + devId, "", d)) { err = "uid: brak odpowiedzi chmury" + ae(); return false; }
     uid = (const char*)(d["result"]["uid"] | "");
     if (!cam.localKey.length()) cam.localKey = (const char*)(d["result"]["local_key"] | "");
     return uid.length() > 0;
@@ -128,7 +130,7 @@ static bool loadHub()
     rq["topics"] = "ipc";
     String b;
     serializeJson(rq, b);
-    if (!api("POST", "/v2.0/open-iot-hub/access/config", b, d)) { err = "konfiguracja MQTT: odmowa chmury (usługa nieaktywna w projekcie?)"; return false; }
+    if (!api("POST", "/v2.0/open-iot-hub/access/config", b, d)) { err = "konfiguracja MQTT: odmowa chmury" + ae(); return false; }
     JsonObject r = d["result"];
     String url = r["url"] | "";
     clientId = (const char*)(r["client_id"] | "");
@@ -149,7 +151,7 @@ static bool loadCam(const String& devId)
 {
     if (cam.id == devId && millis() - cam.fetchedMs < 600000 && cam.auth.length()) return true;
     JsonDocument d;
-    if (!api("GET", "/v1.0/users/" + uid + "/devices/" + devId + "/webrtc-configs", "", d)) { err = "konfiguracja WebRTC: odmowa chmury"; return false; }
+    if (!api("GET", "/v1.0/users/" + uid + "/devices/" + devId + "/webrtc-configs", "", d)) { err = "konfiguracja WebRTC: odmowa chmury" + ae(); return false; }
     JsonObject r = d["result"];
     if (!(r["supports_webrtc"] | true)) { err = "kamera nie obsługuje WebRTC"; return false; }
     cam.id = devId;

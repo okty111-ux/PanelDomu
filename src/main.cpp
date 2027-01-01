@@ -855,8 +855,9 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         // dzwonek na baterii śpi – próba wybudzenia (kilka razy co 200 ms), potem chwila na start kamery
         // zawsze budzimy – zapamiętany stan „nie śpi” bywa nieaktualny (odczyt co kilkadziesiąt sekund),
         // a uśpiona kamera startuje dopiero po wybudzeniu; na start obrazu czeka odtwarzacz (ponawia co 0,3 s)
-        if (rtc::connected && rtc::cam.id == tid && rtc::cam.lowPower) rtc::wake(tid);   // szybkie budzenie przez MQTT
-        else if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
+        // szybkie budzenie przez MQTT (jak aplikacja Tuya), a dla pewności także poleceniem
+        if (rtc::connected) rtc::wake(tid);
+        if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
         JsonDocument d;
         if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
             url = d["result"]["url"] | "";
@@ -1476,6 +1477,7 @@ void setup()
     tl::begin();
     atv::begin();
     rtc::begin(tuya);
+    rtc::apiErr = [] { return lastErr; };
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
 }
 
