@@ -20,6 +20,7 @@
 #include "androidtv.h"
 #include "tuyartc.h"
 #include "philips.h"
+#include "midea.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -1246,6 +1247,7 @@ static void routes()
             if (ph::vol >= 0) { t["vol"] = ph::vol; t["volmax"] = ph::volMax; t["muted"] = ph::muted; }
             if (ph::err.length()) t["err"] = ph::err;
         }
+        md::toJson(d["klima"].to<JsonObject>());   // klimatyzator Kaisai (Midea)
         sendJson(d);
     });
 
@@ -1318,7 +1320,10 @@ static void routes()
         String url;
         String err;
         String tvId = in["id"] | "";
-        if (tvId == "tv3") {   // Philips
+        if (tvId == "klima") {   // klimatyzator Midea – lokalnie
+            String c = in["cmd"] | "";
+            if (!md::command(c, in["val"])) err = md::err.length() ? md::err : String("błąd");
+        } else if (tvId == "tv3") {   // Philips
             String c = in["cmd"] | "";
             int kv = in["val"] | 0;
             bool ok = false;
@@ -1615,6 +1620,8 @@ void setup()
     tl::begin();
     atv::begin();
     ph::begin();
+    md::activeMs = [] { return (uint32_t)lastClientMs; };
+    md::begin();
     rtc::begin(tuya);
     rtc::apiErr = [] { return lastErr; };
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);

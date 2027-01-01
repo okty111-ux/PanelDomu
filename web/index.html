@@ -199,6 +199,7 @@ var DEVS = [
  {id:'odkurzacz', n:'Odkurzacz Dreame', f:0,t:'vacuum', x:625, y:1115},
  {id:'tv2', n:'Telewizor sypialnia', f:1,t:'tv', x:820, y:1695},
  {id:'tv3', n:'Telewizor Nikoli', f:1,t:'tv', x:562, y:1150},
+ {id:'klima', n:'Klimatyzator', f:1,t:'ac', x:1300, y:1130},
  {id:'sw_sch2', st:'sw_sch', n:'Światło schody', f:1,t:'light', x:820, y:1195},
  {id:'th_syp', tid:'bf41caee6c5435820c06sf',  n:'Sypialnia',        f:1,t:'th',    x:880, y:1650},
  {id:'wen_syp', tid:'bfb97663ac15a3f0b2st2j', n:'Wentylator sypialnia',f:1,t:'fan',x:1080,y:1650},
@@ -490,6 +491,7 @@ function icon(g,t,s){
  else if(t==='fan'){ el('circle',{cx:0,cy:0,r:2,'class':'icf'},g); for(var a=0;a<3;a++) el('ellipse',{cx:0,cy:-6,rx:3,ry:5.5,'class':'ic',transform:'rotate('+(a*120)+')'},g); }
  else if(t==='valve'){ el('path',{d:'M0 -10 C0 -10 -7 -1 -7 3 A7 7 0 0 0 7 3 C7 -1 0 -10 0 -10 Z','class':'ic'},g); }
  else if(t==='vacuum'){ el('circle',{cx:0,cy:0,r:9,'class':'ic'},g); el('circle',{cx:0,cy:-3,r:2.5,'class':'icf'},g); el('line',{x1:-6,y1:4,x2:6,y2:4,'class':'ic'},g); }
+ else if(t==='ac'){ el('rect',{x:-11,y:-8,width:22,height:9,rx:2,'class':'ic'},g); el('path',{d:'M-6 4 Q-4 7 -6 10 M0 4 Q2 7 0 10 M6 4 Q8 7 6 10','class':'ic'},g); }
  else if(t==='tv'){ el('rect',{x:-10,y:-7,width:20,height:13,rx:1.5,'class':'ic'},g); el('line',{x1:-4,y1:9,x2:4,y2:9,'class':'ic'},g); el('line',{x1:0,y1:6,x2:0,y2:9,'class':'ic'},g); }
  else if(t==='intercom'){ el('rect',{x:-7,y:-10,width:14,height:20,rx:2,'class':'ic'},g); el('circle',{cx:0,cy:-4,r:3,'class':'ic'},g); el('line',{x1:-3,y1:5,x2:3,y2:5,'class':'ic'},g); }
  else if(t==='motion'||t==='presence'){ el('circle',{cx:0,cy:-7,r:3,'class':'ic'},g); el('path',{d:'M0 -3 V4 M-6 0 L6 0 M0 4 L-5 10 M0 4 L5 10','class':'ic'},g); }
@@ -504,6 +506,7 @@ function color(d,s){
   case 'motion': case 'presence': return s.on?'#c0504d':'#3a4352';
   case 'intercom': return s.ring?'#d9534f':'#3a4352';
   case 'tv': return s.on?'#2d5bd7':'#3a4352';
+  case 'ac': return !s.on?'#3a4352':({1:'#6a5acd',2:'#2d8fd7',3:'#2f9e8f',4:'#d9534f',5:'#e0a020'}[s.mode]||'#2d8fd7');
  }
  return '#3a4352';
 }
@@ -629,11 +632,13 @@ function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$(
 function closePop(){ clearTimeout(hideT); rtcStop(); if(LIVE){ LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } var cb=$('camBox'); if(cb) cb.innerHTML=''; } POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
 function btn(txt,fn,cls){ var b=document.createElement('button'); b.className='b'+(cls?' '+cls:''); b.innerHTML=txt; b.onclick=function(e){ e.stopPropagation(); fn(); }; return b; }
 function row(btns){ var r=document.createElement('div'); r.className='row'; for(var i=0;i<btns.length;i++) r.appendChild(btns[i]); return r; }
+var ACM={1:'Auto',2:'Chłodzenie',3:'Osuszanie',4:'Grzanie',5:'Wentylator'};
 function stateTxt(d,s){
  switch(d.t){
   case 'cover': return s.pos>=95?'Otwarta':(s.pos<=5?'Zamknięta':'Otwarta '+Math.round(s.pos)+'%');
   case 'vacuum': return s.offline?'brak połączenia z chmurą':(s.raw&&(s.raw.status||s.raw.mode)?String(s.raw.status||s.raw.mode):'');
   case 'tv': return !s.paired?'niesparowany':(s.on?'włączony':'wyłączony');
+  case 'ac': return (!s.ok&&s.err)?'brak połączenia':(s.on==null?'':(s.on?(ACM[s.mode]||'')+' · '+s.target+'°':'Wyłączony')+(s['in']!=null?' · w pokoju '+s['in']+'°':''));
   case 'gate': return s.moving?'W ruchu…':(s.open?'Otwarta':'Zamknięta');
   case 'door': return s.open?'Otwieranie…':'';
   case 'motion': return s.on?'Wykryto ruch':'Brak ruchu';
@@ -674,6 +679,25 @@ function openPop(id){
   var vi=document.createElement('div'); vi.className='bigs'; vi.style.cssText='margin:6px 0;line-height:1.5';
   var R=s.raw||{}, ks=Object.keys(R); vi.innerHTML=ks.length?ks.map(function(k){ return '<b>'+k+'</b>: '+String(R[k]); }).join('<br>'):'Chmura Tuya nie podaje jeszcze stanu odkurzacza.';
   PC.appendChild(vi); var vn=document.createElement('div'); vn.className='bigs'; vn.style.cssText='opacity:.7;margin-top:6px'; vn.textContent='Na razie tylko podgląd stanu – sterowanie zablokowane limitem urządzeń w projekcie Tuya.'; PC.appendChild(vn);
+ } else if(d.t==='ac'){
+  if(!ST[id]) ST[id]=s;
+  var ai=document.createElement('div'); ai.className='bigs'; ai.style.cssText='margin:4px 0 8px;text-align:center';
+  ai.textContent=s.err&&!s.ok?('Błąd: '+s.err):((s['in']!=null?'W pomieszczeniu '+s['in']+' °C':'')+(s.out!=null?' · na zewnątrz '+s.out+' °C':'')); PC.appendChild(ai);
+  PC.appendChild(row([btn('Włącz',function(){cmd(id,'on');arm(8000);},s.on?'pri':''),btn('Wyłącz',function(){cmd(id,'off');arm(8000);},s.on===false?'pri':'')]));
+  var tg=s.target!=null?s.target:22, tl=document.createElement('div'); tl.className='big'; tl.style.cssText='text-align:center;min-width:110px'; tl.textContent=tg.toFixed(1)+'°';
+  var tT=0, setT=function(dl){ tg=Math.max(16,Math.min(30,tg+dl)); tl.textContent=tg.toFixed(1)+'°'; arm(8000); clearTimeout(tT); tT=setTimeout(function(){ cmd(id,'temp',tg); ST[id].target=tg; },900); };
+  var tr=row([btn('−',function(){setT(-0.5);}),btn('+',function(){setT(0.5);})]); tr.insertBefore(tl,tr.lastChild); PC.appendChild(tr);
+  var M=function(m){ return btn(ACM[m].replace('Chłodzenie','Chłodz.').replace('Osuszanie','Osusz.').replace('Wentylator','Wentyl.'),function(){ ST[id].mode=m; ST[id].on=true; cmd(id,'mode',m); arm(8000); drawDevs(); openPop(pid); },s.on&&s.mode===m?'pri':''); };
+  PC.appendChild(row([M(2),M(4),M(1)])); PC.appendChild(row([M(3),M(5)]));
+  var F=function(v,n){ return btn(n,function(){ ST[id].fan=v; cmd(id,'fan',v); arm(8000); openPop(pid); },s.fan===v||(v===102&&s.fan>100)?'pri':''); };
+  var fl=document.createElement('div'); fl.className='bigs'; fl.style.cssText='margin-top:8px'; fl.textContent='Nawiew'; PC.appendChild(fl);
+  PC.appendChild(row([F(102,'Auto'),F(40,'1'),F(60,'2'),F(80,'3'),F(100,'Max')]));
+  PC.appendChild(row([btn(s.swing?'Żaluzja: ruch':'Żaluzja: stała',function(){ var nv=s.swing?0:12; ST[id].swing=nv; cmd(id,'swing',nv); arm(8000); openPop(pid); })]));
+  var ac=document.createElement('div'); ac.className='bigs'; ac.style.cssText='margin-top:8px;text-align:right;opacity:.6;cursor:pointer'; ac.textContent='adres / konto NetHome'; ac.onclick=function(){
+   var nip=prompt('Adres IP klimatyzatora',s.ip||'192.168.0.230'); if(nip&&nip!==s.ip){ cmd(id,'ip',nip); return; }
+   var na=prompt('Własny e-mail NetHome Plus (zostaw puste = konto domyślne)',''); if(na===null) return; var np=na?prompt('Hasło NetHome Plus',''):''; if(na&&np===null) return; cmd(id,'acct',{a:na,p:np||''}); };
+  PC.appendChild(ac);
+  if(!DEMO) cmd(id,'status');
  } else if(d.t==='tv'){
   if(!s.paired){
    var pi=document.createElement('div'); pi.className='bigs'; pi.style.margin='6px 0'; pi.textContent='Panel nie jest jeszcze sparowany z telewizorem. Włącz telewizor i kliknij „Sparuj” – na ekranie TV pojawi się kod'+(id==='tv3'?' (PIN z 4 cyfr).':'.'); PC.appendChild(pi);
@@ -720,7 +744,7 @@ POP.onclick=function(e){ e.stopPropagation(); arm(6000); };
 /* ===== Komendy ===== */
 function toast(t){ var e=$('toast'); if(!e){ e=document.createElement('div'); e.id='toast'; e.style.cssText='position:fixed;left:50%;bottom:24px;-webkit-transform:translateX(-50%);transform:translateX(-50%);max-width:90%;background:#5a1e22;color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:99;text-align:center'; document.body.appendChild(e); } e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(function(){ e.style.display='none'; },7000); }
 function cmd(id,c,v){
- if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url){ LIVEINFO=j.info||''; showLive(j.url); } else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(j){ if(j&&j.error&&c!=='live') toast('Nie udało się: '+j.error); if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent=j&&j.error?('błąd: '+j.error):'brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:6000); return; }
+ if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url){ LIVEINFO=j.info||''; showLive(j.url); } else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(j){ if(j&&j.error&&c!=='live') toast('Nie udało się: '+j.error); if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent=j&&j.error?('błąd: '+j.error):'brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:(id==='klima'?25000:6000)); return; }
  var s=ST[id];
  if(id==='domofon'){ if(c==='unlock'){ s.ring=false; var dd=ST.drzwi; dd.open=true; setTimeout(function(){ dd.open=false; drawDevs(); },3000); } }
  else if(id==='brama'&&(c==='toggle'||c==='gopen'||c==='gclose')){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
