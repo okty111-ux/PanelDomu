@@ -35,7 +35,8 @@ extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 #define FW_ASSET "paneldomu-esp32c3.bin"
 #endif
 
-extern const char INDEX_HTML[] asm("_binary_web_index_html_start");
+extern const uint8_t INDEX_GZ[] asm("_binary_web_index_html_gz_start");
+extern const uint8_t INDEX_GZ_END[] asm("_binary_web_index_html_gz_end");
 extern const char SETUP_HTML[] asm("_binary_web_setup_html_start");
 // hls.js 0.14.17 (light, gzip) – odtwarzacz podglądu domofonu podawany z płytki (stary tablet nie łączy się z CDN)
 extern const uint8_t HLS_GZ[] asm("_binary_web_hls_js_gz_start");
@@ -1289,9 +1290,19 @@ static void routes()
             server.send(302);
             return;
         }
-        server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+        // skompresowana strona + ETag: po powrocie z ustawień przeglądarka bierze ją z pamięci podręcznej
+        String et = "\"pd" + String(FW_VERSION) + "\"";
+        if (server.header("If-None-Match") == et) { server.send(304); return; }
+        server.sendHeader("ETag", et);
+        server.sendHeader("Cache-Control", "no-cache");
+        server.sendHeader("Content-Encoding", "gzip");
+        server.send_P(200, "text/html; charset=utf-8", (PGM_P)INDEX_GZ, INDEX_GZ_END - INDEX_GZ);
     });
     server.on("/setup", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", SETUP_HTML); });
+    {
+        static const char* hk[] = {"If-None-Match"};
+        server.collectHeaders(hk, 1);
+    }
     server.on("/hls.js", HTTP_GET, [] {
         server.sendHeader("Content-Encoding", "gzip");
         server.sendHeader("Cache-Control", "max-age=31536000");

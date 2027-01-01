@@ -33,7 +33,7 @@ static void pauseFor(uint32_t ms)
     uint32_t u = millis() + ms;
     pauseUntil = u ? u : 1;
     uint32_t t0 = millis();
-    while (connected && millis() - t0 < 3000) delay(20);
+    while (connected && millis() - t0 < 1500) delay(20);
     delay(30);
 }
 
