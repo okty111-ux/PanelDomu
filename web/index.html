@@ -685,7 +685,7 @@ function openPop(id){
    var inf=document.createElement('div'); inf.className='bigs'; inf.style.cssText='margin:4px 0 8px;text-align:center';
    var an=s.app?(APPS[s.app]||s.app.replace(/^(com|pl|tv)\./,'')):''; inf.textContent=(s.on===false?'wyłączony':(s.channel?'Kanał: '+s.channel:(an?'Na ekranie: '+an:'włączony')))+(s.vol!=null&&s.on!==false?(' · głośność '+s.vol+(s.volmax?'/'+s.volmax:'')+(s.muted?' (wyciszony)':'')):''); PC.appendChild(inf);
    var K=function(k){ return function(){ cmd(id,'key',k); arm(8000); }; };
-   PC.appendChild(row([btn('⏻',function(){ cmd(id,'key',26); arm(3000); },s.on?'pri':''),btn('🔇',K(164)),btn('−',K(25)),btn('+',K(24))]));
+   PC.appendChild(row([btn('<svg width="22" height="22" viewBox="0 0 24 24" style="vertical-align:middle" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/></svg>',function(){ cmd(id,'key',26); arm(3000); },s.on?'pri':''),btn('🔇',K(164)),btn('−',K(25)),btn('+',K(24))]));
    PC.appendChild(row([btn('⟲',K(4)),btn('▲',K(19)),btn('⌂',K(3))]));
    PC.appendChild(row([btn('◀',K(21)),btn('OK',K(23),'pri'),btn('▶',K(22))]));
    PC.appendChild(row([btn('CH −',K(167)),btn('▼',K(20)),btn('CH +',K(166))]));
