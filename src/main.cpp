@@ -75,6 +75,7 @@ static const PDev PDEVS[] = {
     {"ru_gard", "motion", "bff95ae92af071e888ug15"},
     {"sw_gard", "light", "bf38d32ba18c71e37eoyx4"},
     {"przycisk", "button", "bf601b67b0dbb6ce95fvgd"},  // „przycisk garaż” (inching) – otwieranie bramy
+    {"odkurzacz", "vacuum", "bfa1ecmjecorftiy"},       // Dreame przez Matter w Tuya (na razie tylko odczyt)
 };
 static const int NDEV = sizeof(PDEVS) / sizeof(PDEVS[0]);
 
@@ -668,6 +669,10 @@ static void buildState(JsonDocument& out)
         } else if (k == "motion") {
             JsonVariantConst v = firstOf(o, {"pir", "presence_state", "pir_state"});
             s["on"] = v.is<bool>() ? v.as<bool>() : (v.is<const char*>() && strcmp(v.as<const char*>(), "none") != 0);
+        } else if (k == "vacuum") {
+            // surowe kody stanu – odkurzacz Matter w Tuya ma nietypowe kody, panel pokazuje je wprost
+            JsonObject r = s["raw"].to<JsonObject>();
+            for (JsonPairConst kv : o) r[kv.key()] = kv.value();
         } else if (k == "intercom") {
             // zdjęcie z dzwonka: doorbell_pic / movement_detect_pic zawiera adres zdjęcia zakodowany base64
             JsonVariantConst pic = firstOf(o, {"doorbell_pic", "movement_detect_pic", "alarm_message"});

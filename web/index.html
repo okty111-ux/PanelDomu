@@ -136,7 +136,7 @@ var PLANS = [
   ledlines:[[[817,1830],[937,1950],[1057,1830],[937,1710],[817,1830]],[[817,1830],[697,1950],[577,1830],[697,1710],[817,1830]],[[937,1710],[893,1666],[893,1245]],[[697,1710],[741,1666],[741,1245]]],
   ceil:[[1060,1400],[580,1400],[1060,1620],[580,1620]],
   furn:[
-   ['sofa',650,1065,250,85,2],['tv',481,770,9,200],['cattree',540,530,80,90],['plant',665,515,60,60],['plant',985,515,60,60],
+   ['sofa',650,1065,250,85,2],['cab',603,1093,42,40],['tv',481,770,9,200],['cattree',540,530,80,90],['plant',665,515,60,60],['plant',985,515,60,60],
    ['dining',710,680,110,170],['fridge',1290,510,70,60],['counter',1290,570,70,355],['sink',1305,700,45,60],['counter',1100,855,190,70],['island',1030,660,70,265],['hob',1037,740,55,60],
    ['wc',1146,973,62,42,'R'],['basin',1254,931,42,62,'rect'],
    ['desk',1100,1700,60,160],['wht',1110,1560,45,45],['cab',1100,1440,60,100],['cab',495,1500,55,450]
@@ -196,6 +196,7 @@ var DEVS = [
  {id:'sw_gar', tid:'bf50601606cb8732e6t72z',  n:'Światło garaż',    f:0,t:'light', x:700, y:1620},
  {id:'led_gar', tid:'bfc3347bef3176bb1eylcv', n:'LED garaż',        f:0,t:'led',   x:960, y:1620},
  {id:'tv', n:'Telewizor salon', f:0,t:'tv', x:560, y:870},
+ {id:'odkurzacz', n:'Odkurzacz Dreame', f:0,t:'vacuum', x:625, y:1115},
  {id:'tv2', n:'Telewizor sypialnia', f:1,t:'tv', x:820, y:1695},
  {id:'sw_sch2', st:'sw_sch', n:'Światło schody', f:1,t:'light', x:820, y:1195},
  {id:'th_syp', tid:'bf41caee6c5435820c06sf',  n:'Sypialnia',        f:1,t:'th',    x:880, y:1650},
@@ -210,7 +211,7 @@ var ST = {
  brama:{open:false,moving:false}, domofon:{ring:false,last:null,img:''}, drzwi:{open:false},
  r_kuch:{pos:100}, r_sal_s:{pos:60}, r_sal_p:{pos:100},
  th_sal:{t:21.6,h:44,offline:true}, th_gar:{t:8.2,h:71}, th_syp:{t:19.4,h:50}, t_biuro:{t:20.8,offline:true},
- podl:{on:false,left:0}, tv:{on:false,paired:true}, tv2:{on:false,paired:false}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
+ podl:{on:false,left:0}, odkurzacz:{raw:{status:'charging',electricity_left:100}}, tv:{on:false,paired:true}, tv2:{on:false,paired:false}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
  sw_gar:{on:false}, led_gar:{on:true,bri:60}, wen_syp:{on:true}, ru_gard:{on:false,offline:true}, sw_gard:{on:false}
 };
 ST._energy={live:{hoy_w:1240,se_w:1110,total_w:2350},today:{h:4.21,s:4.06},energa:{enabled:true,today:{imp:[0.3,0.2,0.2,0.2,0.2,0.3,0.4,0.5,0.2,0.1,0.1,0.2,0.1],exp:[0,0,0,0,0,0,0,0,0.2,0.6,0.8,0.7,0.9]}}};
@@ -487,6 +488,7 @@ function icon(g,t,s){
  else if(t==='led'){ el('line',{x1:-10,y1:0,x2:10,y2:0,'class':'ic'},g); for(var j=-8;j<=8;j+=5.3) el('circle',{cx:j,cy:0,r:2,'class':'icf'},g); }
  else if(t==='fan'){ el('circle',{cx:0,cy:0,r:2,'class':'icf'},g); for(var a=0;a<3;a++) el('ellipse',{cx:0,cy:-6,rx:3,ry:5.5,'class':'ic',transform:'rotate('+(a*120)+')'},g); }
  else if(t==='valve'){ el('path',{d:'M0 -10 C0 -10 -7 -1 -7 3 A7 7 0 0 0 7 3 C7 -1 0 -10 0 -10 Z','class':'ic'},g); }
+ else if(t==='vacuum'){ el('circle',{cx:0,cy:0,r:9,'class':'ic'},g); el('circle',{cx:0,cy:-3,r:2.5,'class':'icf'},g); el('line',{x1:-6,y1:4,x2:6,y2:4,'class':'ic'},g); }
  else if(t==='tv'){ el('rect',{x:-10,y:-7,width:20,height:13,rx:1.5,'class':'ic'},g); el('line',{x1:-4,y1:9,x2:4,y2:9,'class':'ic'},g); el('line',{x1:0,y1:6,x2:0,y2:9,'class':'ic'},g); }
  else if(t==='intercom'){ el('rect',{x:-7,y:-10,width:14,height:20,rx:2,'class':'ic'},g); el('circle',{cx:0,cy:-4,r:3,'class':'ic'},g); el('line',{x1:-3,y1:5,x2:3,y2:5,'class':'ic'},g); }
  else if(t==='motion'||t==='presence'){ el('circle',{cx:0,cy:-7,r:3,'class':'ic'},g); el('path',{d:'M0 -3 V4 M-6 0 L6 0 M0 4 L-5 10 M0 4 L5 10','class':'ic'},g); }
@@ -629,6 +631,7 @@ function row(btns){ var r=document.createElement('div'); r.className='row'; for(
 function stateTxt(d,s){
  switch(d.t){
   case 'cover': return s.pos>=95?'Otwarta':(s.pos<=5?'Zamknięta':'Otwarta '+Math.round(s.pos)+'%');
+  case 'vacuum': return s.offline?'brak połączenia z chmurą':(s.raw&&(s.raw.status||s.raw.mode)?String(s.raw.status||s.raw.mode):'');
   case 'tv': return !s.paired?'niesparowany':(s.on?'włączony':'wyłączony');
   case 'gate': return s.moving?'W ruchu…':(s.open?'Otwarta':'Zamknięta');
   case 'door': return s.open?'Otwieranie…':'';
@@ -666,6 +669,10 @@ function openPop(id){
  } else if(d.t==='valve'){
   PC.appendChild(row([btn('10 min',function(){cmd(id,'run',10);done();}),btn('20 min',function(){cmd(id,'run',20);done();}),btn('30 min',function(){cmd(id,'run',30);done();})]));
   PC.appendChild(row([btn('Stop',function(){cmd(id,'off');done();})]));
+ } else if(d.t==='vacuum'){
+  var vi=document.createElement('div'); vi.className='bigs'; vi.style.cssText='margin:6px 0;line-height:1.5';
+  var R=s.raw||{}, ks=Object.keys(R); vi.innerHTML=ks.length?ks.map(function(k){ return '<b>'+k+'</b>: '+String(R[k]); }).join('<br>'):'Chmura Tuya nie podaje jeszcze stanu odkurzacza.';
+  PC.appendChild(vi); var vn=document.createElement('div'); vn.className='bigs'; vn.style.cssText='opacity:.7;margin-top:6px'; vn.textContent='Na razie tylko podgląd stanu – sterowanie zablokowane limitem urządzeń w projekcie Tuya.'; PC.appendChild(vn);
  } else if(d.t==='tv'){
   if(!s.paired){
    var pi=document.createElement('div'); pi.className='bigs'; pi.style.margin='6px 0'; pi.textContent='Panel nie jest jeszcze sparowany z telewizorem. Włącz telewizor i kliknij „Sparuj” – na ekranie TV pojawi się kod.'; PC.appendChild(pi);
