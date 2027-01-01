@@ -4,7 +4,9 @@
 // Przygotował Okty.
 #pragma once
 #include <Arduino.h>
-#include <WiFiClientSecure.h>
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/error.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <esp_task_wdt.h>
@@ -24,10 +26,94 @@ static int power = -1;            // -1 nieznany, 0 wyłączony, 1 włączony
 static String err;
 static String keyPem, crtPem;
 static volatile bool genBusy = false;
-static WiFiClientSecure* pairCli = nullptr;
+static Tls* pairCli = nullptr;
 static uint32_t pairMs = 0;
 
 typedef std::vector<uint8_t> B;
+
+// Własny klient TLS na mbedtls: WiFiClientSecure z Arduino nie wysyła certyfikatu klienta
+// przy wyłączonej weryfikacji serwera, a telewizor wymaga certyfikatu pilota.
+struct Tls {
+    mbedtls_net_context net;
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config conf;
+    mbedtls_ctr_drbg_context rng;
+    mbedtls_entropy_context ent;
+    mbedtls_x509_crt crt;
+    mbedtls_pk_context key;
+    bool up = false, inited = false;
+    String err;
+    Tls() {}
+    ~Tls() { stop(); }
+    void init()
+    {
+        mbedtls_net_init(&net); mbedtls_ssl_init(&ssl); mbedtls_ssl_config_init(&conf);
+        mbedtls_ctr_drbg_init(&rng); mbedtls_entropy_init(&ent); mbedtls_x509_crt_init(&crt); mbedtls_pk_init(&key);
+        inited = true;
+    }
+    static String estr(int r) { char b[100]; mbedtls_strerror(r, b, sizeof(b)); return String(b) + " (" + String(r) + ")"; }
+    bool connect(const String& host, uint16_t port, const String& crtPem, const String& keyPem)
+    {
+        stop();
+        init();
+        int r;
+        if ((r = mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &ent, (const uint8_t*)"atv", 3))) { err = estr(r); return false; }
+        if ((r = mbedtls_x509_crt_parse(&crt, (const uint8_t*)crtPem.c_str(), crtPem.length() + 1))) { err = "certyfikat pilota: " + estr(r); return false; }
+        if ((r = mbedtls_pk_parse_key(&key, (const uint8_t*)keyPem.c_str(), keyPem.length() + 1, nullptr, 0))) { err = "klucz pilota: " + estr(r); return false; }
+        if ((r = mbedtls_net_connect(&net, host.c_str(), String(port).c_str(), MBEDTLS_NET_PROTO_TCP))) { err = "TCP"; return false; }
+        mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+        mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);   // telewizor ma certyfikat samopodpisany
+        mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &rng);
+        mbedtls_ssl_conf_own_cert(&conf, &crt, &key);
+        mbedtls_ssl_conf_read_timeout(&conf, 5000);
+        if ((r = mbedtls_ssl_setup(&ssl, &conf))) { err = estr(r); return false; }
+        mbedtls_ssl_set_bio(&ssl, &net, mbedtls_net_send, nullptr, mbedtls_net_recv_timeout);
+        uint32_t t0 = millis();
+        while ((r = mbedtls_ssl_handshake(&ssl)) != 0) {
+            if (r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE) { err = "TLS: " + estr(r); return false; }
+            if (millis() - t0 > 15000) { err = "TLS: przekroczony czas"; return false; }
+            delay(2);
+        }
+        up = true;
+        return true;
+    }
+    bool write(const uint8_t* d, size_t n)
+    {
+        size_t o = 0;
+        while (o < n) {
+            int r = mbedtls_ssl_write(&ssl, d + o, n - o);
+            if (r > 0) o += r;
+            else if (r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE) { up = false; return false; }
+        }
+        return true;
+    }
+    // odczyt dokładnie n bajtów w zadanym czasie
+    bool read(uint8_t* d, size_t n, uint32_t tmo)
+    {
+        mbedtls_ssl_conf_read_timeout(&conf, tmo ? tmo : 1);
+        uint32_t t0 = millis();
+        size_t o = 0;
+        while (o < n) {
+            int r = mbedtls_ssl_read(&ssl, d + o, n - o);
+            if (r > 0) { o += r; continue; }
+            if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { if (millis() - t0 > tmo) return false; continue; }
+            if (r == MBEDTLS_ERR_SSL_TIMEOUT) return false;
+            up = false;
+            return false;
+        }
+        return true;
+    }
+    const mbedtls_x509_crt* peer() { return mbedtls_ssl_get_peer_cert(&ssl); }
+    void stop()
+    {
+        if (!inited) return;
+        if (up) mbedtls_ssl_close_notify(&ssl);
+        up = false;
+        mbedtls_net_free(&net); mbedtls_ssl_free(&ssl); mbedtls_ssl_config_free(&conf);
+        mbedtls_ctr_drbg_free(&rng); mbedtls_entropy_free(&ent); mbedtls_x509_crt_free(&crt); mbedtls_pk_free(&key);
+        inited = false;
+    }
+};
 
 // ---------------------------------------------------------------- protobuf (ręcznie, tylko potrzebne pola)
 static void varint(B& b, uint64_t v) { while (v >= 0x80) { b.push_back((v & 0x7F) | 0x80); v >>= 7; } b.push_back(v); }
@@ -56,22 +142,22 @@ static bool parse(const uint8_t* d, size_t n, std::vector<Field>& out)
 }
 static const Field* get(const std::vector<Field>& fs, int num) { for (auto& f : fs) if (f.num == num) return &f; return nullptr; }
 
-static bool sendMsg(WiFiClientSecure& c, const B& m)
+static bool sendMsg(Tls& c, const B& m)
 {
     B o;
     varint(o, m.size());
     o.insert(o.end(), m.begin(), m.end());
-    return c.write(o.data(), o.size()) == o.size();
+    return c.write(o.data(), o.size());
 }
-static bool readMsg(WiFiClientSecure& c, B& m, uint32_t tmo)
+static bool readMsg(Tls& c, B& m, uint32_t tmo)
 {
     uint32_t t0 = millis();
     uint64_t len = 0;
     int sh = 0;
     for (;;) {
-        while (!c.available()) { if (!c.connected() || millis() - t0 > tmo) return false; delay(5); }
-        int b = c.read();
-        if (b < 0) return false;
+        uint8_t b;
+        uint32_t el = millis() - t0;
+        if (el >= tmo || !c.read(&b, 1, tmo - el)) return false;
         len |= (uint64_t)(b & 0x7F) << sh;
         if (!(b & 0x80)) break;
         sh += 7;
@@ -79,12 +165,7 @@ static bool readMsg(WiFiClientSecure& c, B& m, uint32_t tmo)
     }
     if (len > 4096) return false;
     m.resize(len);
-    size_t got = 0;
-    while (got < len) {
-        if (c.available()) { int r = c.read(m.data() + got, len - got); if (r > 0) got += r; }
-        else { if (!c.connected() || millis() - t0 > tmo) return false; delay(5); }
-    }
-    return true;
+    return len == 0 || c.read(m.data(), len, 3000);
 }
 
 // ---------------------------------------------------------------- klucz i certyfikat pilota
@@ -186,30 +267,18 @@ static void begin()
     loadKeys();
 }
 
-static bool connectTls(WiFiClientSecure& c, uint16_t port)
+static bool connectTls(Tls& c, uint16_t port)
 {
-    c.setInsecure();
-    c.setCertificate(crtPem.c_str());
-    c.setPrivateKey(keyPem.c_str());
-    c.setTimeout(5);
-    if (!c.connect(ip.c_str(), port, 5000)) {
-        char b[120] = {0};
-        int e = c.lastError(b, sizeof(b));
-        WiFiClient t;
-        if (!t.connect(ip.c_str(), port, 3000))
-            err = "telewizor " + ip + " nie odpowiada na porcie " + String(port) + " (wyłączony, uśpiony albo inny adres IP?)";
-        else
-            err = "telewizor odpowiada, ale odrzucił połączenie szyfrowane: " + String(b) + " (" + String(e) + ")";
-        t.stop();
-        return false;
-    }
-    return true;
+    if (c.connect(ip, port, crtPem, keyPem)) return true;
+    if (c.err == "TCP") err = "telewizor " + ip + " nie odpowiada na porcie " + String(port) + " (wyłączony, uśpiony albo inny adres IP?)";
+    else err = "połączenie z telewizorem: " + c.err;
+    return false;
 }
 
 // ---------------------------------------------------------------- parowanie (port 6467)
 static B outer() { B m; fVar(m, 1, 2); fVar(m, 2, 200); return m; }
 
-static bool expectOk(WiFiClientSecure& c, int field)
+static bool expectOk(Tls& c, int field)
 {
     B r;
     if (!readMsg(c, r, 8000)) { err = "telewizor nie odpowiada podczas parowania"; return false; }
@@ -225,8 +294,8 @@ static bool pairStart()
 {
     if (!ensureKeys()) return false;
     if (pairCli) { pairCli->stop(); delete pairCli; pairCli = nullptr; }
-    pairCli = new WiFiClientSecure();
-    WiFiClientSecure& c = *pairCli;
+    pairCli = new Tls();
+    Tls& c = *pairCli;
     if (!connectTls(c, 6467)) return false;
     B m = outer(), pr;
     fStr(pr, 1, "atvremote");
@@ -266,9 +335,9 @@ static bool pairCode(String code)
     code.trim();
     code.toUpperCase();
     if (code.length() != 6) { err = "kod ma 6 znaków"; return false; }
-    if (!pairCli || !pairCli->connected() || millis() - pairMs > 180000) { err = "parowanie wygasło – zacznij od nowa"; return false; }
-    WiFiClientSecure& c = *pairCli;
-    const mbedtls_x509_crt* sc = c.getPeerCertificate();
+    if (!pairCli || !pairCli->up || millis() - pairMs > 180000) { err = "parowanie wygasło – zacznij od nowa"; return false; }
+    Tls& c = *pairCli;
+    const mbedtls_x509_crt* sc = c.peer();
     if (!sc) { err = "brak certyfikatu telewizora"; return false; }
     mbedtls_pk_context ck;
     mbedtls_pk_init(&ck);
@@ -308,7 +377,7 @@ static bool session(const std::vector<Act>& acts, bool powerOn = false)
 {
     if (!paired) { err = "telewizor nie jest sparowany"; return false; }
     if (!ensureKeys()) return false;
-    WiFiClientSecure c;
+    Tls c;
     if (!connectTls(c, 6466)) { power = 0; return false; }
     bool active = false, started = false;
     uint32_t t0 = millis();
