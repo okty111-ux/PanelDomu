@@ -159,6 +159,7 @@ static std::map<String, bool> online;   // tid -> online
 static String lastErr;
 static uint32_t lastPollMs = 0, nextPollMs = 0, lastOnlineMs = 0;
 static bool everPolled = false, pollOk = false;
+static volatile uint32_t lastClientMs = 0;   // ostatnie zapytanie panelu o stan (ekran otwarty)
 static uint32_t valveOffAt = 0;          // ms, 0 = brak
 static uint32_t gateMovingUntil = 0;
 static int gateOpenBefore = -1;
@@ -1061,6 +1062,13 @@ static void bgTask(void*)
                 rtcTry = now;
                 rtc::ensure(cfg.tid[devIndex("domofon")]);
             }
+            // domofon ma stałe zasilanie: gdy panel jest otwarty, kamera jest co 2 min budzona przez MQTT
+            // (bez zapytań do API chmury), dzięki czemu podgląd startuje od razu
+            static uint32_t lastWake = 0;
+            if (rtc::connected && lastClientMs && now - lastClientMs < 90000 && (!lastWake || now - lastWake > 120000)) {
+                lastWake = now;
+                rtc::wake(cfg.tid[devIndex("domofon")]);
+            }
         }
         // opóźnione wyłączenia
         std::vector<Delayed> due;
@@ -1133,6 +1141,7 @@ static void routes()
     });
 
     server.on("/api/state", HTTP_GET, [] {
+        lastClientMs = millis();
         JsonDocument d;
         buildState(d);
         JsonObject t = d["tv"].to<JsonObject>();
@@ -1187,6 +1196,7 @@ static void routes()
         out["hevc"] = rtc::cam.hevc;
         out["key"] = rtc::cam.localKey.length() > 0;
         out["heap"] = ESP.getFreeHeap();
+        out["webrtc"] = !rtc::unsupported;
         sendJson(out);
     });
 

@@ -25,6 +25,7 @@ static String err, uid;
 static String host, clientId, user, pass, subTopic, pubTopic;
 static uint32_t hubExpireMs = 0, lastPingMs = 0, lastUseMs = 0;
 static uint16_t pktId = 1;
+static bool unsupported = false;   // kamera nie obsługuje WebRTC w chmurze
 
 // konfiguracja WebRTC urządzenia (z chmury)
 struct Cam {
@@ -151,7 +152,11 @@ static bool loadCam(const String& devId)
 {
     if (cam.id == devId && millis() - cam.fetchedMs < 600000 && cam.auth.length()) return true;
     JsonDocument d;
-    if (!api("GET", "/v1.0/users/" + uid + "/devices/" + devId + "/webrtc-configs", "", d)) { err = "konfiguracja WebRTC: odmowa chmury" + ae(); return false; }
+    if (!api("GET", "/v1.0/users/" + uid + "/devices/" + devId + "/webrtc-configs", "", d)) {
+        err = "konfiguracja WebRTC: odmowa chmury" + ae();
+        if (err.indexOf("115029") >= 0) { unsupported = true; err = "kamera nie obsługuje WebRTC – podgląd przez HLS"; }
+        return false;
+    }
     JsonObject r = d["result"];
     if (!(r["supports_webrtc"] | true)) { err = "kamera nie obsługuje WebRTC"; return false; }
     cam.id = devId;
@@ -308,7 +313,8 @@ static bool sendFrame(const String& type, JsonDocument& msg)
 // ---------------------------------------------------------------- API dla przeglądarki
 static bool start(const String& devId, JsonDocument& out)
 {
-    if (!ensure(devId)) return false;
+    if (unsupported) { err = "kamera nie obsługuje WebRTC – podgląd przez HLS"; out["unsupported"] = true; return false; }
+    if (!ensure(devId)) { if (unsupported) out["unsupported"] = true; return false; }
     if (cam.hevc) { err = "kamera nadaje w H.265 – przeglądarka tego nie odtworzy"; return false; }
     if (cam.lowPower) wake(devId);
     char s[9];
