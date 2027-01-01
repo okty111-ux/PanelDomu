@@ -25,6 +25,10 @@ static uint64_t devId = 0;
 static int ver = 0;               // 2 lub 3 (z odpowiedzi na wykrywanie)
 static String token, key;         // hex z chmury (V3)
 static String acct, pass;         // opcjonalne własne konto NetHome Plus
+static String mac = "102C8D374C50"; // MAC modułu Wi-Fi (z UniFi)
+static bool wifiKeyFailed = false;
+static uint32_t keyFailMs = 0;     // po nieudanym zdobyciu klucza nie próbujemy co chwilę
+static String keyFailErr;
 static String err;
 static std::function<uint32_t()> activeMs;   // kiedy ktoś ostatnio korzystał z panelu
 static SemaphoreHandle_t mtx = nullptr;
@@ -124,6 +128,7 @@ static void save()
     d["key"] = key;
     d["acct"] = acct;
     d["pass"] = pass;
+    d["mac"] = mac;
     File f = LittleFS.open("/midea.json", "w");
     serializeJson(d, f);
     f.close();
@@ -141,6 +146,7 @@ static void loadCfg()
         key = (const char*)(d["key"] | "");
         acct = (const char*)(d["acct"] | "");
         pass = (const char*)(d["pass"] | "");
+        mac = d["mac"] | mac.c_str();
     }
     f.close();
 }
@@ -521,10 +527,53 @@ static bool fetchToken()
     return false;
 }
 
+// klucz z danych Wi-Fi (moduły V3 bez klucza z chmury): R3 = SHA256(SSID + hasło + MAC),
+// token = AES-256-CBC(R3, A) + SHA256(A), klucz = A (losowe 32 bajty)
+static bool txrx(const B& fr);
+static B queryFrame();
+static bool tryWifiKey()
+{
+    String ssid = WiFi.SSID(), psk = WiFi.psk();
+    B m = fromHex(mac);
+    if (!ssid.length() || m.size() != 6) return false;
+    for (int v = 0; v < 2; v++) {
+        B in(ssid.begin(), ssid.end());
+        in.insert(in.end(), psk.begin(), psk.end());
+        if (v == 0) in.insert(in.end(), m.begin(), m.end());
+        else in.insert(in.end(), m.rbegin(), m.rend());
+        uint8_t r3[32], a[32], t[64];
+        hashOf(MBEDTLS_MD_SHA256, in.data(), in.size(), r3);
+        for (auto& x : a) x = esp_random();
+        memcpy(t, a, 32);
+        cbc(true, r3, t, 32);
+        hashOf(MBEDTLS_MD_SHA256, a, 32, t + 32);
+        token = hexOf(t, 64);
+        key = hexOf(a, 32);
+        err = "";
+        if (txrx(queryFrame())) { save(); return true; }
+    }
+    token = "";
+    key = "";
+    return false;
+}
+
 static bool ensure()
 {
     if (!devId || !ver) { if (!discover()) return false; }
-    if (ver == 3 && (token.length() != 128 || key.length() != 64)) { if (!fetchToken()) return false; }
+    if (ver == 3 && (token.length() != 128 || key.length() != 64)) {
+        if (keyFailMs && millis() - keyFailMs < 900000) { err = keyFailErr; return false; }
+        if (!wifiKeyFailed) {
+            if (tryWifiKey()) return true;
+            wifiKeyFailed = true;
+        }
+        if (!fetchToken()) {
+            err = "nie udało się uzyskać klucza – moduł odrzucił klucz z danych Wi-Fi, a chmura NetHome nie wydaje już kluczy (" + err + ")";
+            keyFailMs = millis();
+            if (!keyFailMs) keyFailMs = 1;
+            keyFailErr = err;
+            return false;
+        }
+    }
     return true;
 }
 
@@ -575,8 +624,8 @@ static bool poll()
 // c: on/off/mode/temp/fan/swing/eco/turbo/ip/acct
 static bool command(const String& c, JsonVariantConst v)
 {
-    if (c == "ip") { ip = String(v | ""); devId = 0; ver = 0; token = ""; key = ""; save(); return poll(); }
-    if (c == "acct") { acct = String(v["a"] | ""); pass = String(v["p"] | ""); token = ""; key = ""; save(); return poll(); }
+    if (c == "ip") { ip = String(v | ""); devId = 0; ver = 0; token = ""; key = ""; keyFailMs = 0; wifiKeyFailed = false; save(); return poll(); }
+    if (c == "acct") { acct = String(v["a"] | ""); pass = String(v["p"] | ""); token = ""; key = ""; keyFailMs = 0; wifiKeyFailed = false; save(); return poll(); }
     if (c == "status") return poll();
     xSemaphoreTake(mtx, portMAX_DELAY);
     err = "";
