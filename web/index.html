@@ -748,7 +748,7 @@ POP.onclick=function(e){ e.stopPropagation(); arm(6000); };
 /* ===== Komendy ===== */
 function toast(t){ var e=$('toast'); if(!e){ e=document.createElement('div'); e.id='toast'; e.style.cssText='position:fixed;left:50%;bottom:24px;-webkit-transform:translateX(-50%);transform:translateX(-50%);max-width:90%;background:#5a1e22;color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:99;text-align:center'; document.body.appendChild(e); } e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(function(){ e.style.display='none'; },7000); }
 function cmd(id,c,v){
- if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url){ LIVEINFO=(j.info||'')+(c==='live'&&WARM.why?' · nierozgrzany: '+WARM.why:''); WARM.why=''; showLive(j.url); } else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(j){ if(j&&j.error&&c!=='live') toast('Nie udało się: '+j.error); if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent=j&&j.error?('błąd: '+j.error):'brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:(id==='klima'?25000:6000)); return; }
+ if(!DEMO){ xhr('POST','api/cmd',{id:id,cmd:c,val:v},function(j){ if(j&&j.url){ LIVEINFO=(j.info||'')+(c==='live'&&WARM.why?' · nierozgrzany: '+WARM.why:''); WARM.why=''; if(c==='live'&&id==='domofon'){ warmUse(j.url); WARM.okAt=Date.now(); } showLive(j.url); } else if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent='nie udało się uruchomić podglądu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },function(j){ if(j&&j.error&&c!=='live') toast('Nie udało się: '+j.error); if(c==='live'){ var cb=$('camBox'); if(cb) cb.textContent=j&&j.error?('błąd: '+j.error):'brak odpowiedzi panelu – spróbuj ponownie'; LIVE=false; } setTimeout(poll,600); },c==='live'?20000:(c==='open'||c==='toggle'||c==='unlock')?10000:(id==='klima'?25000:6000)); return; }
  var s=ST[id];
  if(id==='domofon'){ if(c==='unlock'){ s.ring=false; var dd=ST.drzwi; dd.open=true; setTimeout(function(){ dd.open=false; drawDevs(); },3000); } }
  else if(id==='brama'&&(c==='toggle'||c==='gopen'||c==='gclose')){ s.moving=true; clearTimeout(s._t); s._t=setTimeout(function(){ s.moving=false; s.open=!s.open; drawDevs(); if(SEL==='brama') openPop('brama'); },6000); }
@@ -857,11 +857,13 @@ setInterval(function(){ if(WARM.always&&!WARM.iv) warmStart(); },10000);
 document.addEventListener('visibilitychange',function(){ if(document.hidden) return; if(WARM.iv&&Date.now()-WARM.okAt>15000) warmStop(); WARM.tried=0; WARM.last=Date.now(); warmStart(); });
 function warmStop(){ clearInterval(WARM.iv); WARM.iv=null; WARM.url=''; }
 function warmStart(){ if(DEMO||OLDDEV||WARM.busy||WARM.iv) return; var n=Date.now(); if(n-WARM.tried<(WARM.always?10000:60000)) return; WARM.tried=n; WARM.busy=true;
- xhr('POST','api/cmd',{id:'domofon',cmd:'live'},function(j){ WARM.busy=false; if(!j||!j.url) return; WARM.url=j.url; WARM.t=Date.now();
-  WARM.iv=setInterval(function(){ if(!WARM.always&&Date.now()-WARM.last>600000){ warmStop(); return; }
-   var r=new XMLHttpRequest(); try{ r.open('GET',WARM.url,true); }catch(e){ warmStop(); return; } r.timeout=4000;
-   r.onreadystatechange=function(){ if(r.readyState!==4) return; if(r.status===200) WARM.okAt=Date.now(); else { warmStop(); warmStart(); } }; r.send(); },3000);
- },function(){ WARM.busy=false; },20000); }
+ xhr('POST','api/cmd',{id:'domofon',cmd:'live'},function(j){ WARM.busy=false; if(!j||!j.url) return; warmUse(j.url); },function(){ WARM.busy=false; },20000); }
+/* jeden adres strumienia dla podglądu i rozgrzewania – każde nowe uruchomienie w Tuya unieważnia poprzedni adres */
+function warmUse(url){ if(OLDDEV||DEMO) return; if(WARM.url!==url){ WARM.url=url; WARM.t=Date.now(); }
+ if(WARM.iv) return;
+ WARM.iv=setInterval(function(){ if(!WARM.always&&Date.now()-WARM.last>600000){ warmStop(); return; }
+  var u=WARM.url, r=new XMLHttpRequest(); try{ r.open('GET',u,true); }catch(e){ warmStop(); return; } r.timeout=4000;
+  r.onreadystatechange=function(){ if(r.readyState!==4) return; if(r.status===200){ if(u===WARM.url) WARM.okAt=Date.now(); } else if(u===WARM.url){ warmStop(); if(!LIVE){ WARM.tried=0; warmStart(); } } }; r.send(); },3000); }
 (function(){ var last=0; function act(){ var n=Date.now(); WARM.last=n; warmStart(); if(DEMO||n-last<60000) return; last=n; xhr('POST','api/active',{a:1}); }
  document.addEventListener('touchstart',act,true); document.addEventListener('mousedown',act,true); act(); })();
 </script>
