@@ -90,7 +90,7 @@ static bool readMsg(WiFiClientSecure& c, B& m, uint32_t tmo)
 // ---------------------------------------------------------------- klucz i certyfikat pilota
 static bool loadKeys()
 {
-    File k = LittleFS.open("/tv_key.pem", "r"), c = LittleFS.open("/tv_crt.pem", "r");
+    File k = LittleFS.open("/tv_key2.pem", "r"), c = LittleFS.open("/tv_crt2.pem", "r");
     if (!k || !c) return false;
     keyPem = k.readString();
     crtPem = c.readString();
@@ -127,14 +127,18 @@ static void genTask(void*)
         mbedtls_mpi_lset(&ser, (int)(esp_random() & 0x7FFFFFFF) | 1);
         if (mbedtls_x509write_crt_set_serial(&crt, &ser)) break;
         if (mbedtls_x509write_crt_set_validity(&crt, "20240101000000", "20491231235959")) break;
+        // certyfikat v3 musi mieć co najmniej jedno rozszerzenie (puste pole rozszerzeń telewizor odrzuca)
+        if (mbedtls_x509write_crt_set_basic_constraints(&crt, 0, -1)) break;
+        if (mbedtls_x509write_crt_set_key_usage(&crt, MBEDTLS_X509_KU_DIGITAL_SIGNATURE | MBEDTLS_X509_KU_KEY_ENCIPHERMENT)) break;
+        if (mbedtls_x509write_crt_set_subject_key_identifier(&crt)) break;
         memset(buf, 0, sizeof(buf));
         if (mbedtls_x509write_crt_pem(&crt, buf, sizeof(buf), mbedtls_ctr_drbg_random, &rng)) break;
-        File c = LittleFS.open("/tv_crt.pem", "w");
+        File c = LittleFS.open("/tv_crt2.pem", "w");
         c.print((const char*)buf);
         c.close();
         memset(buf, 0, sizeof(buf));
         if (mbedtls_pk_write_key_pem(&key, buf, sizeof(buf))) break;
-        File k = LittleFS.open("/tv_key.pem", "w");
+        File k = LittleFS.open("/tv_key2.pem", "w");
         k.print((const char*)buf);
         k.close();
         ok = loadKeys();
