@@ -1201,6 +1201,11 @@ static void routes()
         out["key"] = rtc::cam.localKey.length() > 0;
         out["heap"] = ESP.getFreeHeap();
         out["webrtc"] = !rtc::unsupported;
+        uint32_t nw = millis();
+        if (rtc::wakeSentMs) out["wake_sent_s"] = (nw - rtc::wakeSentMs) / 1000;
+        if (rtc::wakeAckMs) out["wake_ack_s"] = (nw - rtc::wakeAckMs) / 1000;
+        if (rtc::lpMsgMs) { out["lp_msg_s"] = (nw - rtc::lpMsgMs) / 1000; out["lp_dps"] = rtc::lpLast; }
+        if (lastClientMs) out["client_s"] = (nw - lastClientMs) / 1000;
         sendJson(out);
     });
 

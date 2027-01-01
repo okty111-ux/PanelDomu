@@ -25,7 +25,9 @@ static String err, uid;
 static String host, clientId, user, pass, subTopic, pubTopic;
 static uint32_t hubExpireMs = 0, lastPingMs = 0, lastUseMs = 0;
 static uint16_t pktId = 1;
-static bool unsupported = false;   // kamera nie obsługuje WebRTC w chmurze
+static bool unsupported = false;
+static uint32_t wakeSentMs = 0, wakeAckMs = 0, lpMsgMs = 0;
+static String lpLast, lpSub;   // ostatnia wiadomość o stanie uśpienia kamery   // kamera nie obsługuje WebRTC w chmurze
 
 // konfiguracja WebRTC urządzenia (z chmury)
 struct Cam {
@@ -88,6 +90,15 @@ static void onMessage(const String& topic, const uint8_t* d, size_t n)
 {
     JsonDocument j;
     if (deserializeJson(j, (const char*)d, n)) return;
+    if (topic.startsWith("smart/decrypt/in/")) {   // stan kamery o niskim poborze (dps 149 = gotowa)
+        lpMsgMs = millis();
+        String dps;
+        serializeJson(j["data"]["dps"], dps);
+        lpLast = dps.substring(0, 160);
+        JsonVariant r = j["data"]["dps"]["149"];
+        if (!r.isNull() && r.as<bool>()) wakeAckMs = millis();
+        return;
+    }
     JsonObject h = j["data"]["header"];
     if (!sid.length() || String((const char*)(h["sessionid"] | "")) != sid) return;
     String type = h["type"] | "";
@@ -205,6 +216,7 @@ static bool mqttConnect()
     s.push_back(1);
     if (!sendPkt(0x82, s)) { err = "MQTT: subskrypcja"; cli->stop(); return false; }
     connected = true;
+    lpSub = "";
     lastPingMs = millis();
     err = "";
     return true;
@@ -283,6 +295,16 @@ static bool wake(const String& devId)
     if (!connected || !cam.localKey.length()) return false;
     uint32_t c = crc32((const uint8_t*)cam.localKey.c_str(), cam.localKey.length());
     uint8_t p[4] = {(uint8_t)(c >> 24), (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c};
+    if (lpSub != devId) {   // subskrypcja potwierdzeń wybudzenia
+        std::vector<uint8_t> s;
+        s.push_back(0); s.push_back(2);
+        str16(s, "smart/decrypt/in/" + devId);
+        s.push_back(1);
+        xSemaphoreTake(mtx, portMAX_DELAY);
+        if (connected && sendPkt(0x82, s)) lpSub = devId;
+        xSemaphoreGive(mtx);
+    }
+    wakeSentMs = millis();
     return publish("m/w/" + devId, p, 4);
 }
 
