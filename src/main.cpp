@@ -638,9 +638,18 @@ static void onPushStatus(const String& dev, JsonArrayConst st)
         for (JsonObjectConst it : st) {
             const char* code = it["code"] | "";
             if (!*code) continue;
+            String c = code;
+            if (c.startsWith("event:")) {   // zdarzenie urządzenia, nie stan
+                if (isBell) {
+                    String ev = c.substring(6);
+                    ev.toLowerCase();
+                    if (ev.indexOf("doorbell") >= 0 || ev.indexOf("ring") >= 0 || ev.indexOf("call") >= 0) ring = true;
+                    else motion = true;
+                }
+                continue;
+            }
             o[code] = it["value"];
             if (!isBell) continue;
-            String c = code;
             if (c == "doorbell_active" || c == "doorbell_pic") ring = true;
             else if (c == "movement_detect_pic" || c == "alarm_message") motion = true;
             else if (c == "initiative_message") {

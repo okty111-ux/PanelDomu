@@ -116,6 +116,16 @@ static void handle(const uint8_t* d, size_t n)
         if (!dev.length()) dev = bd["devId"] | "";
         st = bd["properties"].as<JsonArrayConst>();
         if (st.isNull()) st = bd["status"].as<JsonArrayConst>();
+        if (st.isNull() && String((const char*)(e["bizCode"] | "")) == "deviceEventMessage") {
+            // zdarzenie (np. dzwonek): przekazujemy jako kod "event:<nazwa>"
+            JsonDocument ev;
+            JsonObject it = ev.add<JsonObject>();
+            String code = bd["eventCode"] | (bd["code"] | "");
+            it["code"] = "event:" + code;
+            it["value"] = true;
+            if (dev.length() && onStatus) onStatus(dev, ev.as<JsonArrayConst>());
+            return;
+        }
     }
     lastEv = dev.substring(0, 6) + ": " + plain.substring(0, 120);
     if (dev.length() && !st.isNull() && onStatus) onStatus(dev, st);
