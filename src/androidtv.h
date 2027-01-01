@@ -21,6 +21,9 @@ namespace atv {
 static String ip = "192.168.0.177";
 static bool paired = false;
 static int power = -1;            // -1 nieznany, 0 wyłączony, 1 włączony
+static String app;                // pakiet aplikacji na ekranie
+static int vol = -1, volMax = 0;
+static bool muted = false;
 static String err;
 static String keyPem, crtPem;
 static volatile bool genBusy = false;
@@ -284,6 +287,24 @@ static bool pairCode(String code)
     return ok;
 }
 
+// informacje wysyłane przez telewizor: bieżąca aplikacja (pole 20) i głośność (pole 50)
+static void parseInfo(const std::vector<Field>& fs)
+{
+    if (const Field* im = get(fs, 20)) {
+        std::vector<Field> a; parse(im->p, im->n, a);
+        if (const Field* ai = get(a, 1)) {
+            std::vector<Field> b; parse(ai->p, ai->n, b);
+            if (const Field* pk = get(b, 12)) if (pk->type == 2) app = String((const char*)pk->p, pk->n);
+        }
+    }
+    if (const Field* vl = get(fs, 50)) {
+        std::vector<Field> a; parse(vl->p, vl->n, a);
+        if (const Field* m = get(a, 6)) volMax = m->v;
+        if (const Field* v = get(a, 7)) vol = v->v;
+        const Field* mu = get(a, 8); muted = mu && mu->v;
+    }
+}
+
 // ---------------------------------------------------------------- sesja pilota (port 6466)
 // Łączy się, przechodzi powitanie, wykonuje polecenia i rozłącza.
 struct Act { int key; String link; };
@@ -301,6 +322,7 @@ static bool session(const std::vector<Act>& acts, bool powerOn = false)
         if (!readMsg(c, r, 4000 - (millis() - t0))) break;
         std::vector<Field> fs;
         if (!parse(r.data(), r.size(), fs)) continue;
+        parseInfo(fs);
         if (get(fs, 1)) {   // konfiguracja
             B di; fStr(di, 1, "PanelDomu"); fStr(di, 2, "Okty"); fVar(di, 3, 1); fStr(di, 4, "1"); fStr(di, 5, "atvremote"); fStr(di, 6, "1.0.0");
             B rc; fVar(rc, 1, 622); fMsg(rc, 2, di);
@@ -345,11 +367,12 @@ static bool session(const std::vector<Act>& acts, bool powerOn = false)
     }
     // krótko obsługujemy odpowiedzi (ping), żeby telewizor zdążył wykonać polecenia
     uint32_t t1 = millis();
-    while (millis() - t1 < 500) {
+    while (millis() - t1 < (acts.empty() ? 1200u : 500u)) {
         B r;
         if (!readMsg(c, r, 200)) continue;
         std::vector<Field> fs;
         if (parse(r.data(), r.size(), fs)) {
+            parseInfo(fs);
             if (const Field* st = get(fs, 40)) { std::vector<Field> sf; parse(st->p, st->n, sf); const Field* v = get(sf, 1); power = (v && v->v) ? 1 : 0; }
         }
     }

@@ -1148,6 +1148,8 @@ static void routes()
         t["paired"] = atv::paired;
         if (atv::power >= 0) t["on"] = atv::power == 1;
         if (atv::err.length()) t["err"] = atv::err;
+        if (atv::app.length()) t["app"] = atv::app;
+        if (atv::vol >= 0) { t["vol"] = atv::vol; t["volmax"] = atv::volMax; t["muted"] = atv::muted; }
         sendJson(d);
     });
 

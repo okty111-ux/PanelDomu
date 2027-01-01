@@ -672,6 +672,9 @@ function openPop(id){
    PC.appendChild(row([btn('Sparuj',function(){ arm(120000); cmd(id,'pair'); ci.style.display='block'; ci.focus(); },'pri'),btn('Wyślij kod',function(){ if(ci.value.length===6){ cmd(id,'code',ci.value); arm(2000); } })]));
    PC.appendChild(ci);
   } else {
+   var APPS={'com.google.android.youtube.tv':'YouTube','com.google.android.youtube.tvkids':'YouTube Kids','com.netflix.ninja':'Netflix','com.disney.disneyplus':'Disney+','com.amazon.amazonvideo.livingroom':'Prime Video','com.hbo.hbonow':'Max','com.wbd.stream':'Max','pl.tvn.player.tv':'Player','pl.cyfrowypolsat.flexigo':'Polsat Box Go','com.spotify.tv.android':'Spotify','com.google.android.apps.tv.launcherx':'Ekran główny','com.google.android.tvlauncher':'Ekran główny','com.android.tv':'Telewizja (kanały)','com.google.android.tv':'Telewizja (kanały)','com.tcl.tv':'Telewizja (kanały)','com.tcl.android.livetv':'Telewizja (kanały)','com.tcl.dtv':'Telewizja (kanały)','com.tcl.tvinput':'Telewizja (kanały)'};
+   var inf=document.createElement('div'); inf.className='bigs'; inf.style.cssText='margin:4px 0 8px;text-align:center';
+   var an=s.app?(APPS[s.app]||s.app.replace(/^(com|pl|tv)\./,'')):''; inf.textContent=(s.on===false?'wyłączony':(an?'Na ekranie: '+an:'włączony'))+(s.vol!=null&&s.on!==false?(' · głośność '+s.vol+(s.volmax?'/'+s.volmax:'')+(s.muted?' (wyciszony)':'')):''); PC.appendChild(inf);
    var K=function(k){ return function(){ cmd(id,'key',k); arm(8000); }; };
    PC.appendChild(row([btn('⏻',function(){ cmd(id,'key',26); arm(3000); },s.on?'pri':''),btn('🔇',K(164)),btn('−',K(25)),btn('+',K(24))]));
    PC.appendChild(row([btn('⟲',K(4)),btn('▲',K(19)),btn('⌂',K(3))]));
