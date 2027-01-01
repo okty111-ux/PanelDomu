@@ -26,6 +26,20 @@ static int vol = -1, volMax = 0;
 static bool muted = false;
 static String err;
 static String keyPem, crtPem;
+
+// kilka telewizorów: stan każdego trzymany osobno, a operacje działają na „bieżącym” (use/keep)
+struct TV { String ip; bool paired = false; int power = -1; String app; int vol = -1, volMax = 0; bool muted = false; };
+static const int NTV = 3;
+static TV tvs[NTV];
+static int cur = 0, pairIdx = 0;
+static void use(int i)
+{
+    cur = i; ip = tvs[i].ip; paired = tvs[i].paired; power = tvs[i].power; app = tvs[i].app; vol = tvs[i].vol; volMax = tvs[i].volMax; muted = tvs[i].muted;
+}
+static void keep()
+{
+    TV& t = tvs[cur]; t.ip = ip; t.paired = paired; t.power = power; t.app = app; t.vol = vol; t.volMax = volMax; t.muted = muted;
+}
 static volatile bool genBusy = false;
 static uint32_t pairMs = 0;
 
@@ -167,9 +181,9 @@ static bool ensureKeys()
 
 static void saveState()
 {
+    keep();
     JsonDocument d;
-    d["ip"] = ip;
-    d["paired"] = paired;
+    for (int i = 0; i < NTV; i++) { d["tvs"][i]["ip"] = tvs[i].ip; d["tvs"][i]["paired"] = tvs[i].paired; }
     File f = LittleFS.open("/tv.json", "w");
     serializeJson(d, f);
     f.close();
@@ -179,9 +193,19 @@ static void begin()
     File f = LittleFS.open("/tv.json", "r");
     if (f) {
         JsonDocument d;
-        if (!deserializeJson(d, f)) { ip = d["ip"] | ip.c_str(); paired = d["paired"] | false; }
+        if (!deserializeJson(d, f)) {
+            if (d["tvs"].is<JsonArray>()) {
+                for (int i = 0; i < NTV; i++) { tvs[i].ip = (const char*)(d["tvs"][i]["ip"] | ""); tvs[i].paired = d["tvs"][i]["paired"] | false; }
+            } else {   // stary zapis – jeden telewizor (salon)
+                tvs[0].ip = (const char*)(d["ip"] | ip.c_str());
+                tvs[0].paired = d["paired"] | false;
+            }
+        }
         f.close();
     }
+    if (!tvs[0].ip.length()) tvs[0].ip = "192.168.0.177";
+    if (!tvs[1].ip.length()) tvs[1].ip = "192.168.0.240";   // sypialnia
+    use(0);
     loadKeys();
 }
 
@@ -228,6 +252,7 @@ static bool pairStart()
     m = outer(); fMsg(m, 30, cf);
     if (!sendMsg(c, m) || !expectOk(c, 31)) return false;
     pairMs = millis();
+    pairIdx = cur;
     err = "";
     return true;   // telewizor pokazuje teraz kod
 }

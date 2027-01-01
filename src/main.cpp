@@ -1144,12 +1144,17 @@ static void routes()
         lastClientMs = millis();
         JsonDocument d;
         buildState(d);
-        JsonObject t = d["tv"].to<JsonObject>();
-        t["paired"] = atv::paired;
-        if (atv::power >= 0) t["on"] = atv::power == 1;
-        if (atv::err.length()) t["err"] = atv::err;
-        if (atv::app.length()) t["app"] = atv::app;
-        if (atv::vol >= 0) { t["vol"] = atv::vol; t["volmax"] = atv::volMax; t["muted"] = atv::muted; }
+        atv::keep();
+        for (int i = 0; i < atv::NTV; i++) {
+            const atv::TV& v = atv::tvs[i];
+            JsonObject t = d[i == 0 ? String("tv") : "tv" + String(i + 1)].to<JsonObject>();
+            t["paired"] = v.paired;
+            t["ip"] = v.ip;
+            if (v.power >= 0) t["on"] = v.power == 1;
+            if (v.app.length()) t["app"] = v.app;
+            if (v.vol >= 0) { t["vol"] = v.vol; t["volmax"] = v.volMax; t["muted"] = v.muted; }
+            if (i == atv::cur && atv::err.length()) t["err"] = atv::err;
+        }
         sendJson(d);
     });
 
@@ -1221,9 +1226,13 @@ static void routes()
         }
         String url;
         String err;
-        if (String(in["id"] | "") == "tv") {
+        String tvId = in["id"] | "";
+        if (tvId == "tv" || tvId == "tv2" || tvId == "tv3") {
             String c = in["cmd"] | "";
             bool ok = false;
+            int ti = tvId == "tv" ? 0 : tvId.substring(2).toInt() - 1;
+            atv::keep();
+            atv::use(c == "code" ? atv::pairIdx : ti);
             int kv = in["val"] | 0;
             if (c == "pair") ok = atv::pairStart();
             else if (c == "code") ok = atv::pairCode(String(in["val"] | ""));
@@ -1232,6 +1241,7 @@ static void routes()
             else if (c == "status") { atv::session({}); ok = true; }
             else if (c == "ip") { atv::ip = String(in["val"] | ""); atv::saveState(); ok = true; }
             if (!ok) err = atv::err.length() ? atv::err : String("błąd");
+            atv::keep();
         } else
             err = handleCommand(in["id"] | "", in["cmd"] | "", in["val"], url);
         out["ok"] = err.isEmpty();

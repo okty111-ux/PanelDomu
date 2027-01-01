@@ -195,7 +195,8 @@ var DEVS = [
  {id:'ob_gar', tid:'bf9a90a31ace145e83fyuf',  n:'Obecność garaż',   f:0,t:'presence',x:860,y:1330},
  {id:'sw_gar', tid:'bf50601606cb8732e6t72z',  n:'Światło garaż',    f:0,t:'light', x:700, y:1620},
  {id:'led_gar', tid:'bfc3347bef3176bb1eylcv', n:'LED garaż',        f:0,t:'led',   x:960, y:1620},
- {id:'tv', n:'Telewizor', f:0,t:'tv', x:560, y:870},
+ {id:'tv', n:'Telewizor salon', f:0,t:'tv', x:560, y:870},
+ {id:'tv2', n:'Telewizor sypialnia', f:1,t:'tv', x:820, y:1695},
  {id:'sw_sch2', st:'sw_sch', n:'Światło schody', f:1,t:'light', x:820, y:1195},
  {id:'th_syp', tid:'bf41caee6c5435820c06sf',  n:'Sypialnia',        f:1,t:'th',    x:880, y:1650},
  {id:'wen_syp', tid:'bfb97663ac15a3f0b2st2j', n:'Wentylator sypialnia',f:1,t:'fan',x:1080,y:1650},
@@ -209,7 +210,7 @@ var ST = {
  brama:{open:false,moving:false}, domofon:{ring:false,last:null,img:''}, drzwi:{open:false},
  r_kuch:{pos:100}, r_sal_s:{pos:60}, r_sal_p:{pos:100},
  th_sal:{t:21.6,h:44,offline:true}, th_gar:{t:8.2,h:71}, th_syp:{t:19.4,h:50}, t_biuro:{t:20.8,offline:true},
- podl:{on:false,left:0}, tv:{on:false,paired:true}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
+ podl:{on:false,left:0}, tv:{on:false,paired:true}, tv2:{on:false,paired:false}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
  sw_gar:{on:false}, led_gar:{on:true,bri:60}, wen_syp:{on:true}, ru_gard:{on:false,offline:true}, sw_gard:{on:false}
 };
 ST._energy={live:{hoy_w:1240,se_w:1110,total_w:2350},today:{h:4.21,s:4.06},energa:{enabled:true,today:{imp:[0.3,0.2,0.2,0.2,0.2,0.3,0.4,0.5,0.2,0.1,0.1,0.2,0.1],exp:[0,0,0,0,0,0,0,0,0.2,0.6,0.8,0.7,0.9]}}};
@@ -682,7 +683,7 @@ function openPop(id){
    PC.appendChild(row([btn('▼',K(20))]));
    var A=function(u){ return function(){ cmd(id,'app',u); arm(8000); }; };
    PC.appendChild(row([btn('YouTube',A('https://www.youtube.com')),btn('Netflix',A('https://www.netflix.com/title')),btn('Disney+',A('https://www.disneyplus.com')),btn('Prime',A('https://app.primevideo.com'))]));
-   var rp=document.createElement('div'); rp.className='bigs'; rp.style.cssText='margin-top:8px;text-align:right;opacity:.7;cursor:pointer'; rp.textContent='sparuj ponownie'; rp.onclick=function(){ ST.tv.paired=false; openPop(pid); }; PC.appendChild(rp);
+   var rp=document.createElement('div'); rp.className='bigs'; rp.style.cssText='margin-top:8px;text-align:right;opacity:.7;cursor:pointer'; rp.textContent='sparuj ponownie'; rp.onclick=function(){ ST[id].paired=false; openPop(pid); }; PC.appendChild(rp);
    if(!DEMO) cmd(id,'status');
   }
  } else if(d.t==='intercom'){
