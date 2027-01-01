@@ -108,8 +108,15 @@ static void handle(const uint8_t* d, size_t n)
     if (deserializeJson(e, plain)) return;
     msgs++;
     lastMsgMs = millis();
+    // stary format (protocol 4): devId + status[]; nowy (bizCode devicePropertyMessage): bizData.devId + properties[]
     String dev = e["devId"] | "";
     JsonArrayConst st = e["status"].as<JsonArrayConst>();
+    if (st.isNull() && e["bizData"].is<JsonObject>()) {
+        JsonObjectConst bd = e["bizData"].as<JsonObjectConst>();
+        if (!dev.length()) dev = bd["devId"] | "";
+        st = bd["properties"].as<JsonArrayConst>();
+        if (st.isNull()) st = bd["status"].as<JsonArrayConst>();
+    }
     lastEv = dev.substring(0, 6) + ": " + plain.substring(0, 120);
     if (dev.length() && !st.isNull() && onStatus) onStatus(dev, st);
 }
