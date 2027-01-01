@@ -26,7 +26,6 @@ static int power = -1;            // -1 nieznany, 0 wyłączony, 1 włączony
 static String err;
 static String keyPem, crtPem;
 static volatile bool genBusy = false;
-static Tls* pairCli = nullptr;
 static uint32_t pairMs = 0;
 
 typedef std::vector<uint8_t> B;
@@ -114,6 +113,7 @@ struct Tls {
         inited = false;
     }
 };
+static Tls* pairCli = nullptr;
 
 // ---------------------------------------------------------------- protobuf (ręcznie, tylko potrzebne pola)
 static void varint(B& b, uint64_t v) { while (v >= 0x80) { b.push_back((v & 0x7F) | 0x80); v >>= 7; } b.push_back(v); }
