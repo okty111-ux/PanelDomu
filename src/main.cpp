@@ -159,7 +159,8 @@ static std::map<String, bool> online;   // tid -> online
 static String lastErr;
 static uint32_t lastPollMs = 0, nextPollMs = 0, lastOnlineMs = 0;
 static bool everPolled = false, pollOk = false;
-static volatile uint32_t lastClientMs = 0;   // ostatnie zapytanie panelu o stan (ekran otwarty)
+static volatile uint32_t lastClientMs = 0;
+static String liveInfo;   // diagnostyka startu podglądu domofonu   // ostatnie zapytanie panelu o stan (ekran otwarty)
 static uint32_t valveOffAt = 0;          // ms, 0 = brak
 static uint32_t gateMovingUntil = 0;
 static int gateOpenBefore = -1;
@@ -857,13 +858,16 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         // zawsze budzimy – zapamiętany stan „nie śpi” bywa nieaktualny (odczyt co kilkadziesiąt sekund),
         // a uśpiona kamera startuje dopiero po wybudzeniu; na start obrazu czeka odtwarzacz (ponawia co 0,3 s)
         // szybkie budzenie przez MQTT (jak aplikacja Tuya), a dla pewności także poleceniem
-        if (rtc::connected) rtc::wake(tid);
-        if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
+        uint32_t t0 = millis();
+        bool aw = o["wireless_awake"] | false;
+        bool mq = rtc::connected && rtc::wake(tid);
+        if (!mq && !o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
         JsonDocument d;
         if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
             url = d["result"]["url"] | "";
             ok = url.length() > 0;
         }
+        liveInfo = String("kamera ") + (aw ? "nie spała" : "spała") + ", budzenie " + (mq ? "MQTT" : "poleceniem") + ", adres po " + String((millis() - t0) / 100 / 10.0, 1) + " s";
     } else {
         return "nieobsługiwana komenda";
     }
@@ -1225,6 +1229,7 @@ static void routes()
         out["ok"] = err.isEmpty();
         if (err.length()) out["error"] = err;
         if (url.length()) out["url"] = url;
+        if (String(in["cmd"] | "") == "live") out["info"] = liveInfo;
         sendJson(out, err.isEmpty() ? 200 : 502);
     });
 
