@@ -1068,15 +1068,7 @@ static void bgTask(void*)
             // a stałe połączenie szyfrowane zabierało pamięć potrzebną do zapytań do chmury
             // domofon ma stałe zasilanie: gdy panel jest otwarty, kamera jest co 2 min budzona przez MQTT
             // (bez zapytań do API chmury), dzięki czemu podgląd startuje od razu
-            // kamera nie reaguje na budzenie przez MQTT, więc gdy ktoś korzysta z panelu (dotyk w ostatnich 10 min),
-            // budzimy ją poleceniem w chmurze co 2,5 min – podgląd startuje wtedy od razu
-            static uint32_t lastWake = 0;
-            if (lastActiveMs && now - lastActiveMs < 600000 && (!lastWake || now - lastWake > 150000)) {
-                lastWake = now;
-                String t = cfg.tid[devIndex("domofon")];
-                if (rtc::connected) rtc::wake(t);
-                cmd1v(t, "wireless_awake", true);
-            }
+            // utrzymywanie podglądu w gotowości robi przeglądarka panelu („rozgrzany” strumień HLS)
         }
         // opóźnione wyłączenia
         std::vector<Delayed> due;
