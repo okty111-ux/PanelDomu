@@ -1236,6 +1236,8 @@ static void bgTask(void*)
         }
         if (!lastPollMs || (int32_t)(now - nextPollMs) >= 0) {
             uint32_t iv = (isNight() ? cfg.pollNight : cfg.pollDay) * 1000UL;
+            // gdy działają powiadomienia na żywo, odpytywanie jest tylko zapasowe – rzadziej (mniej zapytań i przerw)
+            if (mq::msgs > 0 && (mq::connected || mq::paused())) iv = max<uint32_t>(iv, 600000UL);
             nextPollMs = now + iv;
             pollStatus();
             if (!lastOnlineMs || now - lastOnlineMs > 30UL * 60000UL) pollOnline();
@@ -1680,7 +1682,8 @@ void setup()
     mq::onStatus = onPushStatus;
     // mało pamięci na kolejne połączenie TLS → chwilowo zamykamy stałe połączenie z kolejką wiadomości
     tlsBeforeConnect = [] {
-        if (mq::connected && (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 45000 || ESP.getFreeHeap() < 80000)) mq::pauseFor(30000);
+        // chmura przechowuje wiadomości, więc po wznowieniu nic nie ginie – najwyżej przyjdzie kilka sekund później
+        if (mq::connected || mq::paused()) mq::pauseFor(10000);
     };
     mq::begin(cfg.cid, cfg.secret, cfg.host);
     rtc::begin(tuya);
