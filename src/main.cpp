@@ -19,6 +19,7 @@
 #include "tuyalocal.h"
 #include "androidtv.h"
 #include "tuyartc.h"
+#include "philips.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -1177,7 +1178,7 @@ static void routes()
         JsonDocument d;
         buildState(d);
         atv::keep();
-        for (int i = 0; i < atv::NTV; i++) {
+        for (int i = 0; i < 2; i++) {
             const atv::TV& v = atv::tvs[i];
             JsonObject t = d[i == 0 ? String("tv") : "tv" + String(i + 1)].to<JsonObject>();
             t["paired"] = v.paired;
@@ -1186,6 +1187,16 @@ static void routes()
             if (v.app.length()) t["app"] = v.app;
             if (v.vol >= 0) { t["vol"] = v.vol; t["volmax"] = v.volMax; t["muted"] = v.muted; }
             if (i == atv::cur && atv::err.length()) t["err"] = atv::err;
+        }
+        {   // Philips (pokój Nikoli) – JointSpace
+            JsonObject t = d["tv3"].to<JsonObject>();
+            t["paired"] = ph::paired;
+            t["ip"] = ph::ip;
+            if (ph::power >= 0) t["on"] = ph::power == 1;
+            if (ph::channel.length()) t["channel"] = ph::channel;
+            if (ph::app.length()) t["app"] = ph::app;
+            if (ph::vol >= 0) { t["vol"] = ph::vol; t["volmax"] = ph::volMax; t["muted"] = ph::muted; }
+            if (ph::err.length()) t["err"] = ph::err;
         }
         sendJson(d);
     });
@@ -1259,7 +1270,21 @@ static void routes()
         String url;
         String err;
         String tvId = in["id"] | "";
-        if (tvId == "tv" || tvId == "tv2" || tvId == "tv3") {
+        if (tvId == "tv3") {   // Philips
+            String c = in["cmd"] | "";
+            int kv = in["val"] | 0;
+            bool ok = false;
+            const char* kn = kv == 26 ? "Standby" : kv == 24 ? "VolumeUp" : kv == 25 ? "VolumeDown" : kv == 164 ? "Mute" : kv == 19 ? "CursorUp" :
+                             kv == 20 ? "CursorDown" : kv == 21 ? "CursorLeft" : kv == 22 ? "CursorRight" : kv == 23 ? "Confirm" : kv == 4 ? "Back" :
+                             kv == 3 ? "Home" : kv == 166 ? "ChannelStepUp" : kv == 167 ? "ChannelStepDown" : nullptr;
+            if (c == "pair") ok = ph::pairStart();
+            else if (c == "code") ok = ph::pairCode(String(in["val"] | ""));
+            else if (c == "key" && kn) { ok = ph::key(kn); if (ok && kv == 26) ph::power = ph::power == 1 ? 0 : 1; }
+            else if (c == "status") { ph::status(); ok = true; }
+            else if (c == "ip") { ph::ip = String(in["val"] | ""); ph::save(); ok = true; }
+            else { ph::err = "ta funkcja nie jest dostępna w telewizorze Philips"; }
+            if (!ok) err = ph::err.length() ? ph::err : String("błąd");
+        } else if (tvId == "tv" || tvId == "tv2") {
             String c = in["cmd"] | "";
             bool ok = false;
             int ti = tvId == "tv" ? 0 : tvId.substring(2).toInt() - 1;
@@ -1541,6 +1566,7 @@ void setup()
     server.begin();
     tl::begin();
     atv::begin();
+    ph::begin();
     rtc::begin(tuya);
     rtc::apiErr = [] { return lastErr; };
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);

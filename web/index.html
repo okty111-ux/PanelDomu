@@ -198,6 +198,7 @@ var DEVS = [
  {id:'tv', n:'Telewizor salon', f:0,t:'tv', x:560, y:870},
  {id:'odkurzacz', n:'Odkurzacz Dreame', f:0,t:'vacuum', x:625, y:1115},
  {id:'tv2', n:'Telewizor sypialnia', f:1,t:'tv', x:820, y:1695},
+ {id:'tv3', n:'Telewizor Nikoli', f:1,t:'tv', x:562, y:1150},
  {id:'sw_sch2', st:'sw_sch', n:'Światło schody', f:1,t:'light', x:820, y:1195},
  {id:'th_syp', tid:'bf41caee6c5435820c06sf',  n:'Sypialnia',        f:1,t:'th',    x:880, y:1650},
  {id:'wen_syp', tid:'bfb97663ac15a3f0b2st2j', n:'Wentylator sypialnia',f:1,t:'fan',x:1080,y:1650},
@@ -211,7 +212,7 @@ var ST = {
  brama:{open:false,moving:false}, domofon:{ring:false,last:null,img:''}, drzwi:{open:false},
  r_kuch:{pos:100}, r_sal_s:{pos:60}, r_sal_p:{pos:100},
  th_sal:{t:21.6,h:44,offline:true}, th_gar:{t:8.2,h:71}, th_syp:{t:19.4,h:50}, t_biuro:{t:20.8,offline:true},
- podl:{on:false,left:0}, odkurzacz:{raw:{status:'charging',electricity_left:100}}, tv:{on:false,paired:true}, tv2:{on:false,paired:false}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
+ podl:{on:false,left:0}, odkurzacz:{raw:{status:'charging',electricity_left:100}}, tv:{on:false,paired:true}, tv2:{on:false,paired:false}, tv3:{on:false,paired:false}, sw_sch:{on:false}, wen_gar:{on:false}, ob_gar:{on:false},
  sw_gar:{on:false}, led_gar:{on:true,bri:60}, wen_syp:{on:true}, ru_gard:{on:false,offline:true}, sw_gard:{on:false}
 };
 ST._energy={live:{hoy_w:1240,se_w:1110,total_w:2350},today:{h:4.21,s:4.06},energa:{enabled:true,today:{imp:[0.3,0.2,0.2,0.2,0.2,0.3,0.4,0.5,0.2,0.1,0.1,0.2,0.1],exp:[0,0,0,0,0,0,0,0,0.2,0.6,0.8,0.7,0.9]}}};
@@ -675,21 +676,21 @@ function openPop(id){
   PC.appendChild(vi); var vn=document.createElement('div'); vn.className='bigs'; vn.style.cssText='opacity:.7;margin-top:6px'; vn.textContent='Na razie tylko podgląd stanu – sterowanie zablokowane limitem urządzeń w projekcie Tuya.'; PC.appendChild(vn);
  } else if(d.t==='tv'){
   if(!s.paired){
-   var pi=document.createElement('div'); pi.className='bigs'; pi.style.margin='6px 0'; pi.textContent='Panel nie jest jeszcze sparowany z telewizorem. Włącz telewizor i kliknij „Sparuj” – na ekranie TV pojawi się kod.'; PC.appendChild(pi);
+   var pi=document.createElement('div'); pi.className='bigs'; pi.style.margin='6px 0'; pi.textContent='Panel nie jest jeszcze sparowany z telewizorem. Włącz telewizor i kliknij „Sparuj” – na ekranie TV pojawi się kod'+(id==='tv3'?' (PIN z 4 cyfr).':'.'); PC.appendChild(pi);
    var ci=document.createElement('input'); ci.placeholder='kod z ekranu TV (6 znaków)'; ci.maxLength=6; ci.style.cssText='width:100%;box-sizing:border-box;padding:10px;font-size:18px;border-radius:8px;border:1px solid #3a4352;background:#11151b;color:#e8ecf2;margin:6px 0;text-transform:uppercase;display:none';
-   PC.appendChild(row([btn('Sparuj',function(){ arm(120000); cmd(id,'pair'); ci.style.display='block'; ci.focus(); },'pri'),btn('Wyślij kod',function(){ if(ci.value.length===6){ cmd(id,'code',ci.value); arm(2000); } })]));
+   PC.appendChild(row([btn('Sparuj',function(){ arm(120000); cmd(id,'pair'); ci.style.display='block'; ci.focus(); },'pri'),btn('Wyślij kod',function(){ if(ci.value.length===6||(id==='tv3'&&ci.value.length>=4)){ cmd(id,'code',ci.value); arm(2000); } })]));
    PC.appendChild(ci);
   } else {
    var APPS={'com.google.android.youtube.tv':'YouTube','com.google.android.youtube.tvkids':'YouTube Kids','com.netflix.ninja':'Netflix','com.disney.disneyplus':'Disney+','com.amazon.amazonvideo.livingroom':'Prime Video','com.hbo.hbonow':'Max','com.wbd.stream':'Max','pl.tvn.player.tv':'Player','pl.cyfrowypolsat.flexigo':'Polsat Box Go','com.spotify.tv.android':'Spotify','com.google.android.apps.tv.launcherx':'Ekran główny','com.google.android.tvlauncher':'Ekran główny','com.android.tv':'Telewizja (kanały)','com.google.android.tv':'Telewizja (kanały)','com.tcl.tv':'Telewizja (kanały)','com.tcl.android.livetv':'Telewizja (kanały)','com.tcl.dtv':'Telewizja (kanały)','com.tcl.tvinput':'Telewizja (kanały)'};
    var inf=document.createElement('div'); inf.className='bigs'; inf.style.cssText='margin:4px 0 8px;text-align:center';
-   var an=s.app?(APPS[s.app]||s.app.replace(/^(com|pl|tv)\./,'')):''; inf.textContent=(s.on===false?'wyłączony':(an?'Na ekranie: '+an:'włączony'))+(s.vol!=null&&s.on!==false?(' · głośność '+s.vol+(s.volmax?'/'+s.volmax:'')+(s.muted?' (wyciszony)':'')):''); PC.appendChild(inf);
+   var an=s.app?(APPS[s.app]||s.app.replace(/^(com|pl|tv)\./,'')):''; inf.textContent=(s.on===false?'wyłączony':(s.channel?'Kanał: '+s.channel:(an?'Na ekranie: '+an:'włączony')))+(s.vol!=null&&s.on!==false?(' · głośność '+s.vol+(s.volmax?'/'+s.volmax:'')+(s.muted?' (wyciszony)':'')):''); PC.appendChild(inf);
    var K=function(k){ return function(){ cmd(id,'key',k); arm(8000); }; };
    PC.appendChild(row([btn('⏻',function(){ cmd(id,'key',26); arm(3000); },s.on?'pri':''),btn('🔇',K(164)),btn('−',K(25)),btn('+',K(24))]));
    PC.appendChild(row([btn('⟲',K(4)),btn('▲',K(19)),btn('⌂',K(3))]));
    PC.appendChild(row([btn('◀',K(21)),btn('OK',K(23),'pri'),btn('▶',K(22))]));
-   PC.appendChild(row([btn('▼',K(20))]));
+   PC.appendChild(row([btn('CH −',K(167)),btn('▼',K(20)),btn('CH +',K(166))]));
    var A=function(u){ return function(){ cmd(id,'app',u); arm(8000); }; };
-   PC.appendChild(row([btn('YouTube',A('https://www.youtube.com')),btn('Netflix',A('https://www.netflix.com/title')),btn('Disney+',A('https://www.disneyplus.com')),btn('Prime',A('https://app.primevideo.com'))]));
+   if(id!=='tv3') PC.appendChild(row([btn('YouTube',A('https://www.youtube.com')),btn('Netflix',A('https://www.netflix.com/title')),btn('Disney+',A('https://www.disneyplus.com')),btn('Prime',A('https://app.primevideo.com'))]));
    var rp=document.createElement('div'); rp.className='bigs'; rp.style.cssText='margin-top:8px;text-align:right;opacity:.7;cursor:pointer'; rp.textContent='sparuj ponownie'; rp.onclick=function(){ ST[id].paired=false; openPop(pid); }; PC.appendChild(rp);
    if(!DEMO) cmd(id,'status');
   }

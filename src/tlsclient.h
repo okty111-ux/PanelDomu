@@ -84,6 +84,19 @@ struct Tls {
         }
         return true;
     }
+    // odczyt do n bajtów; 0 = koniec czasu, -1 = połączenie zamknięte
+    int readSome(uint8_t* d, size_t n, uint32_t tmo)
+    {
+        mbedtls_ssl_conf_read_timeout(&conf, tmo ? tmo : 1);
+        for (;;) {
+            int r = mbedtls_ssl_read(&ssl, d, n);
+            if (r > 0) return r;
+            if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
+            if (r == MBEDTLS_ERR_SSL_TIMEOUT) return 0;
+            up = false;
+            return -1;
+        }
+    }
     const mbedtls_x509_crt* peer() { return mbedtls_ssl_get_peer_cert(&ssl); }
     void stop()
     {
