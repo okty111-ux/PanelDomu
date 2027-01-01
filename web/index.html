@@ -403,6 +403,41 @@ function isoRender(fi){
  return {vb:[minx,miny,maxx-minx,maxy-miny], html:'<g>'+floors.join('')+'</g><g>'+out.join('')+'</g><g>'+lb.join('')+'</g>', led:led.join('')};
 }
 
+/* ===== realistyczne wykończenie 2D: słoje, żyłki marmuru, cienie przy ścianach, światło z okien ===== */
+function realism(g,P,i,s){
+ var d=s.querySelector('defs'), k;
+ var cp=el('clipPath',{id:'rc'+i},d);
+ P.rooms.forEach(function(r){ if(r.f!=='grass') el('polygon',{points:pts(r.p)},cp); });
+ function flt(id,freq,type,oct,seed,mat){
+  var f=el('filter',{id:id+i,filterUnits:'userSpaceOnUse',x:0,y:0,width:1800,height:2300,'color-interpolation-filters':'sRGB'},d);
+  el('feTurbulence',{type:type,baseFrequency:freq,numOctaves:oct,seed:seed,result:'n'},f);
+  el('feColorMatrix',{'in':'n',type:'matrix',values:mat,result:'c'},f);
+  el('feComposite',{'in':'c',in2:'SourceGraphic',operator:'in'},f); }
+ var DARK='0 0 0 0 0.16  0 0 0 0 0.11  0 0 0 0 0.07  1.6 0 0 0 -0.62';
+ flt('grV','0.10 0.0035','fractalNoise',3,7,DARK);
+ flt('grH','0.0035 0.10','fractalNoise',3,11,DARK);
+ flt('vein','0.0032 0.0045','turbulence',4,4,'0 0 0 0 0.52  0 0 0 0 0.52  0 0 0 0 0.54  -14 0 0 0 0.62');
+ flt('nz','0.55','fractalNoise',2,2,'0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.5 0 0 0 -0.12');
+ var MODE={lam:'grV',wood:'grH',wood2:'grH',marb:'vein',gtile:'nz',tile:'nz',tile2:'nz',stone:'nz',conc:'nz'};
+ var gt=el('g',{'pointer-events':'none'},g);
+ P.rooms.forEach(function(r){ var m=MODE[r.f]; if(!m) return; el('polygon',{points:pts(r.p),fill:'#000',filter:'url(#'+m+i+')',opacity:m==='vein'?0.5:0.42},gt); });
+ /* cień kontaktowy przy ścianach (ambient occlusion) */
+ var ab=el('filter',{id:'ao'+i,filterUnits:'userSpaceOnUse',x:0,y:0,width:1800,height:2300},d); el('feGaussianBlur',{stdDeviation:16},ab);
+ var ga=el('g',{'clip-path':'url(#rc'+i+')','pointer-events':'none'},g), gb=el('g',{filter:'url(#ao'+i+')',opacity:0.34},ga);
+ for(k=0;k<P.walls.length;k++) el('polyline',{points:pts(P.walls[k]),fill:'none',stroke:'#000','stroke-width':64,'stroke-linejoin':'round'},gb);
+ for(k=0;k<P.iw.length;k++) el('polyline',{points:pts(P.iw[k]),fill:'none',stroke:'#000','stroke-width':40,'stroke-linejoin':'round'},gb);
+ return function(){ /* światło dzienne z okien – rysowane nad meblami */
+  var cx=0,cy=0,n=0; P.rooms.forEach(function(r){ if(r.f==='grass') return; r.p.forEach(function(q){ cx+=mx(q[0]); cy+=q[1]; n++; }); }); cx/=n; cy/=n;
+  var gl=el('g',{'clip-path':'url(#rc'+i+')','pointer-events':'none'},g);
+  (P.windows||[]).forEach(function(w,j){ var x1=mx(w[0]),y1=w[1],x2=mx(w[2]),y2=w[3], dx=x2-x1, dy=y2-y1, L=Math.sqrt(dx*dx+dy*dy)||1, nx=-dy/L, ny=dx/L, mxp=(x1+x2)/2, myp=(y1+y2)/2;
+   if((cx-mxp)*nx+(cy-myp)*ny<0){ nx=-nx; ny=-ny; }
+   var D=330, ux=dx/L*70, uy=dy/L*70, id='wl'+i+'_'+j;
+   var lg=el('linearGradient',{id:id,gradientUnits:'userSpaceOnUse',x1:mxp,y1:myp,x2:mxp+nx*D,y2:myp+ny*D},d);
+   el('stop',{offset:'0','stop-color':'#fff8e8','stop-opacity':'.30'},lg); el('stop',{offset:'.45','stop-color':'#fff8e8','stop-opacity':'.10'},lg); el('stop',{offset:'1','stop-color':'#fff8e8','stop-opacity':'0'},lg);
+   el('polygon',{points:[x1,y1,x2,y2,x2+nx*D+ux,y2+ny*D+uy,x1+nx*D-ux,y1+ny*D-uy].join(' '),fill:'url(#'+id+')'},gl); });
+ };
+}
+
 /* ===== tryb 2D / 3D ===== */
 var V3=false, VB2='400 420 1000 1680', VB3=[];
 function build3d(i){ var r=isoRender(i); VB3[i]=r.vb.join(' '); var doc=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">'+r.html+'</svg>','image/svg+xml'); var g=document.createElementNS(NS,'g'); g.setAttribute('id','iso'+i); var ch=doc.documentElement.childNodes; for(var k=0;k<ch.length;k++) g.appendChild(document.importNode(ch[k],true)); var s=$('s'+i); s.insertBefore(g,$('gl'+i)); }
@@ -411,6 +446,7 @@ function dpos(p,z){ return V3?ipr(mx(p[0]),p[1],z==null?ISO_WH+45:z):[mx(p[0]),p
 function drawPlan(i){
  var P=PLANS[i], s=$('s'+i), k, j; CUR=i; defs(s,i); var g=el('g',{id:'pl'+i},s);
  for(k=0;k<P.rooms.length;k++){ var rm=P.rooms[k]; el('polygon',{points:pts(rm.p),fill:rm.f?'url(#'+rm.f+i+')':'#1b2029','class':'room'},g); }
+ var light=OLDDEV?null:realism(g,P,i,s);
  var gf=el('g',OLDDEV?{}:{filter:'url(#sh'+i+')'},g); var F=P.furn||[]; for(k=0;k<F.length;k++) furn(gf,F[k]);
  var st=P.stairs, sx=MIRROR?mx(st.x+st.w):st.x;
  el('rect',{x:sx,y:st.y,width:st.w,height:st.h,'class':'stair',opacity:i===0?0.62:1},g);
@@ -418,6 +454,7 @@ function drawPlan(i){
  if(st.extra){ var e=st.extra, ex=MIRROR?mx(e[0]+e[2]):e[0]; el('rect',{x:ex,y:e[1],width:e[2],height:e[3],'class':'stair'},g);
   if(st.win){ /* podest – bez stopni */ }
   else for(j=1;j<4;j++) el('line',{x1:ex,y1:e[1]+e[3]*j/4,x2:ex+e[2],y2:e[1]+e[3]*j/4,'class':'stair'},g); }
+ if(light) light();
  for(k=0;k<P.iw.length;k++) el('polyline',{points:pts(P.iw[k]),'class':'iw'},g);
  var gw=el('g',OLDDEV?{}:{filter:'url(#sh'+i+')'},g); for(k=0;k<P.walls.length;k++) el('polyline',{points:pts(P.walls[k]),'class':'wall'},gw);
  var W=P.windows||[]; for(k=0;k<W.length;k++){ var w=W[k];
