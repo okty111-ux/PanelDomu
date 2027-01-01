@@ -188,7 +188,17 @@ static bool connectTls(WiFiClientSecure& c, uint16_t port)
     c.setCertificate(crtPem.c_str());
     c.setPrivateKey(keyPem.c_str());
     c.setTimeout(5);
-    if (!c.connect(ip.c_str(), port, 5000)) { err = "brak połączenia z telewizorem " + ip + ":" + String(port); return false; }
+    if (!c.connect(ip.c_str(), port, 5000)) {
+        char b[120] = {0};
+        int e = c.lastError(b, sizeof(b));
+        WiFiClient t;
+        if (!t.connect(ip.c_str(), port, 3000))
+            err = "telewizor " + ip + " nie odpowiada na porcie " + String(port) + " (wyłączony, uśpiony albo inny adres IP?)";
+        else
+            err = "telewizor odpowiada, ale odrzucił połączenie szyfrowane: " + String(b) + " (" + String(e) + ")";
+        t.stop();
+        return false;
+    }
     return true;
 }
 
