@@ -846,6 +846,22 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         }
     } else if (k == "door" || (k == "intercom" && c == "unlock")) {
         ok = cmd1v(cfg.tid[devIndex("drzwi")], "switch_1", true);  // przekaźnik ma inching
+        if (ok) {
+            // krótki sygnał buzzera w domofonie jako potwierdzenie otwarcia
+            String dt = cfg.tid[devIndex("domofon")];
+            const char* bc = "siren_switch";
+            {
+                Lock l(dataMtx);
+                JsonObjectConst ob = raw[dt].as<JsonObjectConst>();
+                firstOf(ob, {"siren_switch", "buzzer_switch", "alarm_siren_switch", "siren"}, &bc);
+            }
+            String e0 = lastErr;
+            if (dt.length() && cmd1v(dt, bc, true)) {
+                delay(100);
+                cmd1v(dt, bc, false);
+            }
+            lastErr = e0;
+        }
     } else if (k == "gate" && (c == "toggle" || c == "gopen" || c == "gclose")) {
         gateMovingUntil = 0;
         gateOpenBefore = -1;
