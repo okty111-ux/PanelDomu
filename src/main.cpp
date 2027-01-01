@@ -160,7 +160,8 @@ static String lastErr;
 static uint32_t lastPollMs = 0, nextPollMs = 0, lastOnlineMs = 0;
 static bool everPolled = false, pollOk = false;
 static volatile uint32_t lastClientMs = 0;
-static String liveInfo;   // diagnostyka startu podglądu domofonu   // ostatnie zapytanie panelu o stan (ekran otwarty)
+static String liveInfo;
+static volatile uint32_t lastActiveMs = 0;   // ostatni dotyk panelu (ktoś z niego korzysta)   // diagnostyka startu podglądu domofonu   // ostatnie zapytanie panelu o stan (ekran otwarty)
 static uint32_t valveOffAt = 0;          // ms, 0 = brak
 static uint32_t gateMovingUntil = 0;
 static int gateOpenBefore = -1;
@@ -1068,10 +1069,14 @@ static void bgTask(void*)
             }
             // domofon ma stałe zasilanie: gdy panel jest otwarty, kamera jest co 2 min budzona przez MQTT
             // (bez zapytań do API chmury), dzięki czemu podgląd startuje od razu
+            // kamera nie reaguje na budzenie przez MQTT, więc gdy ktoś korzysta z panelu (dotyk w ostatnich 10 min),
+            // budzimy ją poleceniem w chmurze co 2,5 min – podgląd startuje wtedy od razu
             static uint32_t lastWake = 0;
-            if (rtc::connected && lastClientMs && now - lastClientMs < 90000 && (!lastWake || now - lastWake > 120000)) {
+            if (lastActiveMs && now - lastActiveMs < 600000 && (!lastWake || now - lastWake > 150000)) {
                 lastWake = now;
-                rtc::wake(cfg.tid[devIndex("domofon")]);
+                String t = cfg.tid[devIndex("domofon")];
+                if (rtc::connected) rtc::wake(t);
+                cmd1v(t, "wireless_awake", true);
             }
         }
         // opóźnione wyłączenia
@@ -1191,6 +1196,10 @@ static void routes()
         out["ok"] = true;
         sendJson(out);
     });
+    server.on("/api/active", HTTP_POST, [] {
+        lastActiveMs = millis();
+        server.send(204);
+    });
     server.on("/api/rtc/status", HTTP_GET, [] {
         JsonDocument out;
         out["mqtt"] = rtc::connected;
@@ -1206,6 +1215,7 @@ static void routes()
         if (rtc::wakeAckMs) out["wake_ack_s"] = (nw - rtc::wakeAckMs) / 1000;
         if (rtc::lpMsgMs) { out["lp_msg_s"] = (nw - rtc::lpMsgMs) / 1000; out["lp_dps"] = rtc::lpLast; }
         if (lastClientMs) out["client_s"] = (nw - lastClientMs) / 1000;
+        if (lastActiveMs) out["active_s"] = (nw - lastActiveMs) / 1000;
         sendJson(out);
     });
 

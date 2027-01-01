@@ -798,6 +798,9 @@ xhr('GET','api/layout',null,function(j){ if(j&&typeof j==='object'){ for(var k i
 setTimeout(function(){ if(DEMO){ var d=new Date(); ST.domofon.ring=true; ST.domofon.last=(d.getHours()<10?'0':'')+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes(); drawDevs(); checkRing(); } },12000);
 setInterval(function(){ if(DEMO){ ST.ru_gard.on=!ST.ru_gard.on; ST.ob_gar.on=Math.random()<.4; ST.th_sal.t=+(21+Math.random()).toFixed(1); drawDevs(); } },7000);
 if(!OLDDEV) setTimeout(function(){ loadHls(); },3000);
+/* dotyk panelu = ktoś z niego korzysta → płytka trzyma kamerę domofonu w gotowości */
+(function(){ var last=0; function act(){ var n=Date.now(); if(DEMO||n-last<60000) return; last=n; xhr('POST','api/active',{a:1}); }
+ document.addEventListener('touchstart',act,true); document.addEventListener('mousedown',act,true); act(); })();
 </script>
 </body>
 </html>
