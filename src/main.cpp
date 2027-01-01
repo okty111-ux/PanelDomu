@@ -373,39 +373,63 @@ static String uniqueIds()
     return ids;
 }
 
+// chmura przyjmuje najwyżej 20 urządzeń w jednym zapytaniu – lista dzielona na paczki
+static std::vector<String> idChunks()
+{
+    std::vector<String> out;
+    String ids = uniqueIds(), cur;
+    int n = 0, start = 0;
+    while (start < (int)ids.length()) {
+        int c = ids.indexOf(',', start);
+        if (c < 0) c = ids.length();
+        String id = ids.substring(start, c);
+        start = c + 1;
+        if (n == 20) { out.push_back(cur); cur = ""; n = 0; }
+        if (cur.length()) cur += ",";
+        cur += id;
+        n++;
+    }
+    if (cur.length()) out.push_back(cur);
+    return out;
+}
+
 static void pollStatus()
 {
-    String ids = uniqueIds();
-    if (ids.isEmpty()) return;
-    JsonDocument d;
-    bool ok = tuya("GET", "/v1.0/iot-03/devices/status?device_ids=" + ids, "", d);
-    lastPollMs = millis();
-    pollOk = ok;
-    if (!ok) return;
-    everPolled = true;
-    lastErr = "";
-    Lock l(dataMtx);
-    for (JsonObject dev : d["result"].as<JsonArray>()) {
-        const char* id = dev["id"] | "";
-        if (!*id) continue;
-        JsonObject o = raw[id].to<JsonObject>();
-        for (JsonObject s : dev["status"].as<JsonArray>()) {
-            const char* code = s["code"] | "";
-            if (*code) o[code] = s["value"];
+    std::vector<String> chunks = idChunks();
+    if (chunks.empty()) return;
+    bool okAll = true;
+    for (auto& ids : chunks) {
+        JsonDocument d;
+        bool ok = tuya("GET", "/v1.0/iot-03/devices/status?device_ids=" + ids, "", d);
+        if (!ok) { okAll = false; continue; }
+        Lock l(dataMtx);
+        for (JsonObject dev : d["result"].as<JsonArray>()) {
+            const char* id = dev["id"] | "";
+            if (!*id) continue;
+            JsonObject o = raw[id].to<JsonObject>();
+            for (JsonObject s : dev["status"].as<JsonArray>()) {
+                const char* code = s["code"] | "";
+                if (*code) o[code] = s["value"];
+            }
         }
     }
+    lastPollMs = millis();
+    pollOk = okAll;
+    if (!okAll) return;
+    everPolled = true;
+    lastErr = "";
 }
 
 static void pollOnline()
 {
-    String ids = uniqueIds();
-    if (ids.isEmpty()) return;
-    JsonDocument d;
-    if (!tuya("GET", "/v2.0/cloud/thing/batch?device_ids=" + ids, "", d)) return;
-    lastOnlineMs = millis();
-    JsonArray arr = d["result"].is<JsonArray>() ? d["result"].as<JsonArray>() : d["result"]["list"].as<JsonArray>();
+    std::vector<String> chunks = idChunks();
+    if (chunks.empty()) return;
     std::vector<String> off;
-    {
+    for (auto& ids : chunks) {
+        JsonDocument d;
+        if (!tuya("GET", "/v2.0/cloud/thing/batch?device_ids=" + ids, "", d)) continue;
+        lastOnlineMs = millis();
+        JsonArray arr = d["result"].is<JsonArray>() ? d["result"].as<JsonArray>() : d["result"]["list"].as<JsonArray>();
         Lock l(dataMtx);
         for (JsonObject o : arr) {
             const char* id = o["id"] | "";
@@ -413,6 +437,9 @@ static void pollOnline()
             if (!o["is_online"].isNull()) online[id] = o["is_online"].as<bool>();
             else if (!o["online"].isNull()) online[id] = o["online"].as<bool>();
         }
+    }
+    {
+        Lock l(dataMtx);
         for (auto& p : online) if (!p.second) off.push_back(p.first);
     }
     // zbiorcze zapytanie potrafi podawać „offline” dla urządzeń, które działają (np. brama) –
