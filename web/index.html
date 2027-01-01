@@ -566,7 +566,44 @@ function loadHls(cb){ if(window.Hls){ cb&&cb(true); return; } if(cb) HLSCB.push(
  sc.onerror=function(){ loadHls.busy=0; if(!loadHls.cdn){ loadHls.cdn=1; loadHls(); return; } var q=HLSCB; HLSCB=[]; for(var i=0;i<q.length;i++) q[i](false); };
  document.head.appendChild(sc); }
 var LT0=0;
-function startLive(id){ var cb=$('camBox'); LT0=Date.now(); if(cb){ cb.style.backgroundImage='none'; cb.textContent='łączenie z kamerą…'; } LIVE=true; HLSERR=''; loadHls(); cmd(id,'live'); arm(120000); }
+function startLive(id){ var cb=$('camBox'); LT0=Date.now(); if(cb){ cb.style.backgroundImage='none'; cb.textContent='łączenie z kamerą…'; } LIVE=true; HLSERR=''; loadHls();
+ if(window.RTCPeerConnection&&!OLDDEV&&!DEMO&&!RTCOFF) startRtc(id); else cmd(id,'live'); arm(120000); }
+/* WebRTC – obraz prosto z kamery (jak w aplikacji Tuya); przy niepowodzeniu zapasowo HLS */
+var RTC=null, RTCOFF=false;
+function rtcStop(){ var R=RTC; if(!R) return; RTC=null; clearInterval(R.poll); clearInterval(R.lt); clearTimeout(R.tmo); try{ if(R.pc) R.pc.close(); }catch(e){} if(R.sid) xhr('POST','api/rtc/stop',{sid:R.sid}); }
+function startRtc(id){
+ var cb=$('camBox'), R={ok:false}; rtcStop(); RTC=R;
+ var lb=document.createElement('div'); lb.style.cssText='position:absolute;left:0;right:0;top:42%;text-align:center;color:#cfd6e2;font-size:14px;pointer-events:none';
+ if(cb){ cb.textContent=''; cb.style.position='relative'; cb.appendChild(lb); }
+ R.lt=setInterval(function(){ if(R.ok||RTC!==R){ clearInterval(R.lt); return; } lb.textContent='łączenie z kamerą… '+Math.round((Date.now()-LT0)/1000)+' s'; },500);
+ function fallback(why){ if(RTC!==R) return; rtcStop(); HLSERR='WebRTC: '+(why||'brak połączenia'); if(!LIVE) return; var c=$('camBox'); if(c) c.textContent='łączenie z kamerą (zapasowo)…'; cmd(id,'live'); }
+ xhr('POST','api/rtc/start',{id:id},function(j){
+  if(RTC!==R) return; if(!j||!j.ok){ fallback(j&&j.error); return; }
+  R.sid=j.sid; var ices=[]; (j.ices||[]).forEach(function(x){ var o={urls:x.urls}; if(x.username) o.username=x.username; if(x.credential) o.credential=x.credential; ices.push(o); });
+  var pc; try{ pc=new RTCPeerConnection({iceServers:ices}); }catch(e){ fallback('przeglądarka'); return; } R.pc=pc;
+  var pend=[], offered=false, remoteSet=false, rq=[];
+  function sendC(c){ xhr('POST','api/rtc/cand',{sid:R.sid,c:c}); }
+  function addC(c){ try{ pc.addIceCandidate({candidate:c,sdpMid:'0',sdpMLineIndex:0}).catch(function(){}); }catch(e){} }
+  pc.addTransceiver('audio',{direction:'recvonly'}); pc.addTransceiver('video',{direction:'recvonly'});
+  pc.ontrack=function(e){ if(e.track.kind!=='video'||RTC!==R) return; var c=$('camBox'); if(!c) return;
+   var v=document.createElement('video'); v.muted=true; v.autoplay=true; v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline','');
+   v.style.cssText='width:100%;height:100%;object-fit:contain;background:#000;border-radius:10px';
+   v.srcObject=(e.streams&&e.streams[0])?e.streams[0]:new MediaStream([e.track]);
+   v.onplaying=function(){ R.ok=true; if(lb.parentNode) lb.parentNode.removeChild(lb); };
+   c.appendChild(v); c.insertBefore(v,c.firstChild); try{ var pp=v.play(); if(pp&&pp.catch) pp.catch(function(){}); }catch(er){} };
+  pc.onicecandidate=function(e){ var c=e.candidate?('a='+e.candidate.candidate):''; if(!offered) pend.push(c); else sendC(c); };
+  pc.oniceconnectionstatechange=function(){ if(pc.iceConnectionState==='failed') fallback('ICE'); };
+  pc.createOffer().then(function(o){ return pc.setLocalDescription(o).then(function(){
+   var sdp=o.sdp.replace(/\r\na=extmap[^\r\n]*/g,'');
+   xhr('POST','api/rtc/offer',{sid:R.sid,sdp:sdp},function(){ offered=true; pend.forEach(sendC); pend=[]; },function(j2){ fallback(j2&&j2.error); },10000); }); })
+  .catch(function(){ fallback('offer'); });
+  R.poll=setInterval(function(){ if(RTC!==R) return; xhr('GET','api/rtc/poll?sid='+R.sid,null,function(p){ if(RTC!==R) return; (p.m||[]).forEach(function(m){
+   if(m.t==='answer'){ pc.setRemoteDescription({type:'answer',sdp:m.sdp}).then(function(){ remoteSet=true; rq.forEach(addC); rq=[]; }).catch(function(){ fallback('answer'); }); }
+   else if(m.t==='candidate'){ if(m.c){ if(remoteSet) addC(m.c); else rq.push(m.c); } }
+   else if(m.t==='disconnect'){ fallback('kamera zakończyła'); } }); }); },300);
+ },function(j){ fallback(j&&j.error); },15000);
+ R.tmo=setTimeout(function(){ if(RTC===R&&!R.ok) fallback('przekroczony czas'); },14000);
+}
 function showLive(url){ NOHLS=false; var cb=$('camBox'); if(!cb||SEL!=='domofon'){ window.open(url,'_blank'); return; } cb.textContent=''; var v=document.createElement('video'); v.setAttribute('autoplay',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline',''); v.muted=true; v.controls=true; v.style.cssText='width:100%;height:100%;border-radius:10px;background:#000;object-fit:cover'; cb.appendChild(v); cb.style.position='relative'; var lb=document.createElement('div'); lb.style.cssText='position:absolute;left:0;right:0;top:42%;text-align:center;color:#cfd6e2;font-size:14px;pointer-events:none'; cb.appendChild(lb); var ta=Math.round((Date.now()-LT0)/1000); var lt=setInterval(function(){ if(v._ok||!LIVE||!lb.parentNode){ clearInterval(lt); if(lb.parentNode) lb.parentNode.removeChild(lb); return; } lb.textContent='kamera się uruchamia… '+Math.round((Date.now()-LT0)/1000)+' s (adres po '+ta+' s)'; },500);
  function go(){ try{ var pr=v.play(); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){} }
  // strumień Tuya jest szyfrowany (AES-128) – wbudowany odtwarzacz Androida go nie odtwarza, więc najpierw hls.js
@@ -582,7 +619,7 @@ function showLive(url){ NOHLS=false; var cb=$('camBox'); if(!cb||SEL!=='domofon'
 function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$('bar'); bar.style.webkitTransition='none'; bar.style.transition='none'; bar.style.webkitTransform='scaleX(1)'; bar.style.transform='scaleX(1)';
  setTimeout(function(){ bar.style.webkitTransition='-webkit-transform '+ms+'ms linear'; bar.style.transition='transform '+ms+'ms linear'; bar.style.webkitTransform='scaleX(0)'; bar.style.transform='scaleX(0)'; },20);
  hideT=setTimeout(closePop,ms); }
-function closePop(){ clearTimeout(hideT); if(LIVE){ LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } var cb=$('camBox'); if(cb) cb.innerHTML=''; } POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
+function closePop(){ clearTimeout(hideT); rtcStop(); if(LIVE){ LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } var cb=$('camBox'); if(cb) cb.innerHTML=''; } POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
 function btn(txt,fn,cls){ var b=document.createElement('button'); b.className='b'+(cls?' '+cls:''); b.innerHTML=txt; b.onclick=function(e){ e.stopPropagation(); fn(); }; return b; }
 function row(btns){ var r=document.createElement('div'); r.className='row'; for(var i=0;i<btns.length;i++) r.appendChild(btns[i]); return r; }
 function stateTxt(d,s){

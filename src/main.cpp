@@ -18,6 +18,7 @@
 #include <set>
 #include "tuyalocal.h"
 #include "androidtv.h"
+#include "tuyartc.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -854,7 +855,8 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         // dzwonek na baterii śpi – próba wybudzenia (kilka razy co 200 ms), potem chwila na start kamery
         // zawsze budzimy – zapamiętany stan „nie śpi” bywa nieaktualny (odczyt co kilkadziesiąt sekund),
         // a uśpiona kamera startuje dopiero po wybudzeniu; na start obrazu czeka odtwarzacz (ponawia co 0,3 s)
-        if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
+        if (rtc::connected && rtc::cam.id == tid && rtc::cam.lowPower) rtc::wake(tid);   // szybkie budzenie przez MQTT
+        else if (!o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
         JsonDocument d;
         if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
             url = d["result"]["url"] | "";
@@ -1051,6 +1053,14 @@ static void bgTask(void*)
         }
         if (WiFi.status() != WL_CONNECTED) continue;
         uint32_t now = millis();
+        // połączenie z szyną MQTT Tuya trzymane w gotowości – podgląd z domofonu startuje od razu
+        {
+            static uint32_t rtcTry = 0;
+            if (!rtc::connected && everPolled && (!rtcTry || now - rtcTry > 300000)) {
+                rtcTry = now;
+                rtc::ensure(cfg.tid[devIndex("domofon")]);
+            }
+        }
         // opóźnione wyłączenia
         std::vector<Delayed> due;
         {
@@ -1129,6 +1139,54 @@ static void routes()
         if (atv::power >= 0) t["on"] = atv::power == 1;
         if (atv::err.length()) t["err"] = atv::err;
         sendJson(d);
+    });
+
+    // ---- WebRTC dla domofonu (sygnalizacja przez płytkę)
+    server.on("/api/rtc/start", HTTP_POST, [] {
+        JsonDocument in, out;
+        deserializeJson(in, server.arg("plain"));
+        int i = devIndex(in["id"] | "domofon");
+        bool ok = i >= 0 && rtc::start(cfg.tid[i], out);
+        out["ok"] = ok;
+        if (!ok) out["error"] = rtc::err;
+        sendJson(out, ok ? 200 : 502);
+    });
+    server.on("/api/rtc/offer", HTTP_POST, [] {
+        JsonDocument in, out;
+        deserializeJson(in, server.arg("plain"));
+        bool ok = rtc::offer(in["sid"] | "", in["sdp"] | "");
+        out["ok"] = ok;
+        if (!ok) out["error"] = rtc::err;
+        sendJson(out, ok ? 200 : 502);
+    });
+    server.on("/api/rtc/cand", HTTP_POST, [] {
+        JsonDocument in, out;
+        deserializeJson(in, server.arg("plain"));
+        out["ok"] = rtc::candidate(in["sid"] | "", in["c"] | "");
+        sendJson(out);
+    });
+    server.on("/api/rtc/poll", HTTP_GET, [] {
+        JsonDocument out;
+        rtc::poll(server.arg("sid"), out);
+        sendJson(out);
+    });
+    server.on("/api/rtc/stop", HTTP_POST, [] {
+        JsonDocument in, out;
+        deserializeJson(in, server.arg("plain"));
+        rtc::stop(in["sid"] | "");
+        out["ok"] = true;
+        sendJson(out);
+    });
+    server.on("/api/rtc/status", HTTP_GET, [] {
+        JsonDocument out;
+        out["mqtt"] = rtc::connected;
+        out["error"] = rtc::err;
+        out["cam"] = rtc::cam.id;
+        out["lowpower"] = rtc::cam.lowPower;
+        out["hevc"] = rtc::cam.hevc;
+        out["key"] = rtc::cam.localKey.length() > 0;
+        out["heap"] = ESP.getFreeHeap();
+        sendJson(out);
     });
 
     server.on("/api/cmd", HTTP_POST, [] {
@@ -1417,6 +1475,7 @@ void setup()
     server.begin();
     tl::begin();
     atv::begin();
+    rtc::begin(tuya);
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
 }
 
