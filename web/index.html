@@ -730,7 +730,7 @@ function openPop(id){
    wl.appendChild(wc); wl.appendChild(document.createTextNode('Trzymaj podgląd zawsze gotowy na tym urządzeniu')); PC.appendChild(wl); }
   var CB=function(k,txt){ var l=document.createElement('label'); l.className='bigs'; l.style.cssText='display:block;margin-top:6px;opacity:.8'; var c=document.createElement('input'); c.type='checkbox'; c.checked=popOn(k); c.style.marginRight='6px'; c.onchange=function(){ try{ localStorage.setItem(k,c.checked?'1':'0'); }catch(e){} }; l.appendChild(c); l.appendChild(document.createTextNode(txt)); PC.appendChild(l); };
   CB('popRing','Na tym urządzeniu otwieraj podgląd, gdy ktoś zadzwoni'); CB('popMotion','…i gdy kamera wykryje ruch');
-  if(s.mq){ var mqd=document.createElement('div'); mqd.className='bigs'; mqd.style.cssText='margin-top:6px;opacity:.6;font-size:12px'; mqd.textContent=s.mq.on?('Powiadomienia na żywo z Tuya: działają ('+s.mq.n+' wiad.)'):('Powiadomienia na żywo z Tuya: nie działają – '+(s.mq.err||'łączenie…')); PC.appendChild(mqd); }
+  if(s.mq){ var mqd=document.createElement('div'); mqd.className='bigs'; mqd.style.cssText='margin-top:6px;opacity:.6;font-size:12px'; mqd.textContent=s.mq.on?('Powiadomienia na żywo z Tuya: działają ('+s.mq.n+' wiad.)'):('Powiadomienia na żywo z Tuya: nie działają – '+(s.mq.err||'łączenie…'))+' · pamięć '+s.mq.heap+'/'+s.mq.blk+' kB'; PC.appendChild(mqd); }
   if(!DEMO) setTimeout(function(){ if(SEL===id&&!LIVE) startLive(id); },30);
  } else if(d.t==='th'||d.t==='t'){
   var b=document.createElement('div'); b.className='big'; b.textContent=(s.t!=null?s.t.toFixed(1):'--')+' °C'; PC.appendChild(b);

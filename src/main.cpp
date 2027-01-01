@@ -231,6 +231,7 @@ static void countCall()
 static bool httpsReq(const char* method, const String& url, const String& body,
     const std::vector<std::pair<String, String>>& hdr, String& resp, int& status, int maxLen = 24000)
 {
+    if (tlsBeforeConnect) tlsBeforeConnect();
     esp_http_client_config_t c = {};
     c.url = url.c_str();
     c.crt_bundle_attach = esp_crt_bundle_attach;
@@ -784,6 +785,7 @@ static void buildState(JsonDocument& out)
             m["n"] = mq::msgs;
             if (mq::err.length()) m["err"] = mq::err;
             m["heap"] = ESP.getFreeHeap() / 1024;
+            m["blk"] = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024;
         }
     }
     if (fusionOk && !energy.isNull()) {
@@ -1099,6 +1101,7 @@ static void updInstall()
     updState = "downloading";
     String url = updAssetUrl;
     int st = 0;
+    if (tlsBeforeConnect) tlsBeforeConnect();
     esp_http_client_config_t c = {};
     c.url = url.c_str();
     c.crt_bundle_attach = esp_crt_bundle_attach;
@@ -1675,6 +1678,10 @@ void setup()
     md::activeMs = [] { return (uint32_t)lastClientMs; };
     md::begin();
     mq::onStatus = onPushStatus;
+    // mało pamięci na kolejne połączenie TLS → chwilowo zamykamy stałe połączenie z kolejką wiadomości
+    tlsBeforeConnect = [] {
+        if (mq::connected && (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 45000 || ESP.getFreeHeap() < 80000)) mq::pauseFor(30000);
+    };
     mq::begin(cfg.cid, cfg.secret, cfg.host);
     rtc::begin(tuya);
     rtc::apiErr = [] { return lastErr; };

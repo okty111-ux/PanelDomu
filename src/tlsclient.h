@@ -9,6 +9,10 @@
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/pk.h>
+#include <functional>
+
+// wywoływane przed każdym nowym połączeniem TLS – zwalnia pamięć (np. wstrzymuje stałe połączenie)
+static std::function<void()> tlsBeforeConnect;
 
 // Własny klient TLS na mbedtls: WiFiClientSecure z Arduino nie wysyła certyfikatu klienta
 // przy wyłączonej weryfikacji serwera, a telewizor wymaga certyfikatu pilota.
@@ -20,7 +24,7 @@ struct Tls {
     mbedtls_entropy_context ent;
     mbedtls_x509_crt crt;
     mbedtls_pk_context key;
-    bool up = false, inited = false;
+    bool up = false, inited = false, noHook = false;
     String err;
     Tls() {}
     ~Tls() { stop(); }
@@ -34,6 +38,7 @@ struct Tls {
     bool connect(const String& host, uint16_t port, const String& crtPem = "", const String& keyPem = "")
     {
         stop();
+        if (!noHook && tlsBeforeConnect) tlsBeforeConnect();
         init();
         int r;
         if ((r = mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &ent, (const uint8_t*)"atv", 3))) { err = estr(r); return false; }

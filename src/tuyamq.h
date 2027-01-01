@@ -21,6 +21,17 @@ static volatile bool connected = false;
 static String err = "nie uruchomiono";
 static uint32_t msgs = 0, lastMsgMs = 0, upSinceMs = 0;
 static String lastEv;   // skrót ostatniej wiadomości – do diagnostyki
+static volatile uint32_t pauseUntil = 0;   // chwilowe wstrzymanie, gdy inne połączenie TLS potrzebuje pamięci
+static bool paused() { return pauseUntil && (int32_t)(pauseUntil - millis()) > 0; }
+// zwalnia pamięć zajętą przez stałe połączenie na `ms` milisekund
+static void pauseFor(uint32_t ms)
+{
+    uint32_t u = millis() + ms;
+    pauseUntil = u ? u : 1;
+    uint32_t t0 = millis();
+    while (connected && millis() - t0 < 3000) delay(20);
+    delay(30);
+}
 
 static String md5hex(const String& s)
 {
@@ -133,7 +144,7 @@ static void handle(const uint8_t* d, size_t n)
 
 static bool session()
 {
-    if (!cli) cli = new Tls();
+    if (!cli) { cli = new Tls(); cli->noHook = true; }
     if (!cli->connect(host, 8285)) { err = "połączenie: " + cli->err; return false; }
     uint8_t kb[16];
     for (auto& x : kb) x = esp_random();
@@ -166,6 +177,7 @@ static bool session()
     uint32_t lastPing = millis();
     std::vector<uint8_t> msg;
     for (;;) {
+        if (paused()) { err = "wstrzymane na chwilę (inne połączenie)"; break; }
         if (millis() - lastPing > 25000) {
             if (!wsSend(0x9, nullptr, 0)) break;
             lastPing = millis();
@@ -201,12 +213,13 @@ static void task(void*)
     vTaskDelay(pdMS_TO_TICKS(15000));
     uint32_t backoff = 10000;
     for (;;) {
+        while (paused()) vTaskDelay(pdMS_TO_TICKS(500));
         if (accessId.length() && secret.length() >= 24 && WiFi.status() == WL_CONNECTED) {
             if (ESP.getFreeHeap() < 60000) err = "za mało pamięci na połączenie (" + String(ESP.getFreeHeap() / 1024) + " kB)";
             else {
                 uint32_t t0 = millis();
                 session();
-                if (millis() - t0 > 120000) backoff = 10000;   // długo działało – szybko wracamy
+                if (millis() - t0 > 120000 || paused()) backoff = 2000;   // długo działało albo wstrzymane – szybko wracamy
                 else backoff = min<uint32_t>(backoff * 2, 600000);
             }
         }

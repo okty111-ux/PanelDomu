@@ -15,6 +15,7 @@
 #include <vector>
 #include <functional>
 #include <algorithm>
+#include "tlsclient.h"
 
 namespace md {
 
@@ -462,6 +463,7 @@ static bool cloudReq(const char* path, KV kv, const String& session, JsonDocumen
     String resp;
     for (int tr = 0; tr < 3 && code <= 0; tr++) {   // pierwsze połączenie TLS czasem się nie udaje
         if (tr) delay(1500);
+        if (tlsBeforeConnect) tlsBeforeConnect();
         WiFiClientSecure wc;
         wc.setInsecure();
         HTTPClient h;
@@ -665,7 +667,7 @@ static void begin()
 {
     loadCfg();
     mtx = xSemaphoreCreateMutex();
-    xTaskCreate(task, "midea", 10240, nullptr, 1, nullptr);
+    // bez osobnego zadania w tle (oszczędność pamięci) – stan odświeżany przy otwarciu okna na panelu
 }
 
 static void toJson(JsonObject o)
