@@ -569,7 +569,7 @@ var LT0=0;
 function startLive(id){ var cb=$('camBox'); LT0=Date.now(); if(cb){ cb.style.backgroundImage='none'; cb.textContent='łączenie z kamerą…'; } LIVE=true; HLSERR=''; loadHls();
  if(window.RTCPeerConnection&&!OLDDEV&&!DEMO&&!RTCOFF) startRtc(id); else cmd(id,'live'); arm(120000); }
 /* WebRTC – obraz prosto z kamery (jak w aplikacji Tuya); przy niepowodzeniu zapasowo HLS */
-var RTC=null, RTCOFF=false, LIVEINFO='';
+var RTC=null, RTCOFF=true, LIVEINFO='';   /* dzwonek nie obsługuje WebRTC (Tuya 115029) */
 function rtcStop(){ var R=RTC; if(!R) return; RTC=null; clearInterval(R.poll); clearInterval(R.lt); clearTimeout(R.tmo); try{ if(R.pc) R.pc.close(); }catch(e){} if(R.sid) xhr('POST','api/rtc/stop',{sid:R.sid}); }
 function startRtc(id){
  var cb=$('camBox'), R={ok:false}; rtcStop(); RTC=R;

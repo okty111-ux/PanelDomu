@@ -864,9 +864,11 @@ static String handleCommand(const String& id, const String& c, JsonVariantConst 
         bool mq = rtc::connected && rtc::wake(tid);
         if (!mq && !o["wireless_awake"].isNull()) cmd1v(tid, "wireless_awake", true);
         JsonDocument d;
-        if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
-            url = d["result"]["url"] | "";
-            ok = url.length() > 0;
+        for (int a = 0; a < 2 && !ok; a++) {   // jedna powtórka przy chwilowym błędzie połączenia
+            if (tuya("POST", "/v1.0/devices/" + tid + "/stream/actions/allocate", "{\"type\":\"hls\"}", d)) {
+                url = d["result"]["url"] | "";
+                ok = url.length() > 0;
+            } else delay(300);
         }
         liveInfo = String("kamera ") + (aw ? "nie spała" : "spała") + ", budzenie " + (mq ? "MQTT" : "poleceniem") + ", adres po " + String((millis() - t0) / 100 / 10.0, 1) + " s";
     } else {
@@ -1062,11 +1064,8 @@ static void bgTask(void*)
         uint32_t now = millis();
         // połączenie z szyną MQTT Tuya trzymane w gotowości – podgląd z domofonu startuje od razu
         {
-            static uint32_t rtcTry = 0;
-            if (!rtc::connected && everPolled && (!rtcTry || now - rtcTry > 300000)) {
-                rtcTry = now;
-                rtc::ensure(cfg.tid[devIndex("domofon")]);
-            }
+            // połączenie MQTT wyłączone: ten dzwonek nie obsługuje WebRTC ani budzenia przez MQTT,
+            // a stałe połączenie szyfrowane zabierało pamięć potrzebną do zapytań do chmury
             // domofon ma stałe zasilanie: gdy panel jest otwarty, kamera jest co 2 min budzona przez MQTT
             // (bez zapytań do API chmury), dzięki czemu podgląd startuje od razu
             // kamera nie reaguje na budzenie przez MQTT, więc gdy ktoś korzysta z panelu (dotyk w ostatnich 10 min),
