@@ -13,6 +13,7 @@
 
 // wywoływane przed każdym nowym połączeniem TLS – zwalnia pamięć (np. wstrzymuje stałe połączenie)
 static std::function<void()> tlsBeforeConnect;
+static std::function<void()> tlsAfterClose;   // po zamknięciu – można wznowić to, co wstrzymano
 
 // Własny klient TLS na mbedtls: WiFiClientSecure z Arduino nie wysyła certyfikatu klienta
 // przy wyłączonej weryfikacji serwera, a telewizor wymaga certyfikatu pilota.
@@ -106,6 +107,7 @@ struct Tls {
     void stop()
     {
         if (!inited) return;
+        struct After { bool on; ~After() { if (on && tlsAfterClose) tlsAfterClose(); } } after{!noHook};
         if (up) mbedtls_ssl_close_notify(&ssl);
         up = false;
         mbedtls_net_free(&net); mbedtls_ssl_free(&ssl); mbedtls_ssl_config_free(&conf);

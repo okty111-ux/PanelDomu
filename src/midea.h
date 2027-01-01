@@ -473,6 +473,8 @@ static bool cloudReq(const char* path, KV kv, const String& session, JsonDocumen
         code = h.POST(body);
         resp = code > 0 ? h.getString() : "";
         h.end();
+        wc.stop();
+        if (tlsAfterClose) tlsAfterClose();
     }
     if (code != 200) { err = "chmura NetHome (" + step + "): HTTP " + String(code) + (code < 0 ? " – brak połączenia, wolna pamięć " + String(ESP.getFreeHeap() / 1024) + " kB" : ""); return false; }
     if (deserializeJson(out, resp)) { err = "chmura NetHome (" + step + "): zła odpowiedź"; return false; }

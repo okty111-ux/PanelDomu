@@ -24,6 +24,10 @@ static String lastEv;   // skrót ostatniej wiadomości – do diagnostyki
 static volatile uint32_t pauseUntil = 0;   // chwilowe wstrzymanie, gdy inne połączenie TLS potrzebuje pamięci
 static bool paused() { return pauseUntil && (int32_t)(pauseUntil - millis()) > 0; }
 // zwalnia pamięć zajętą przez stałe połączenie na `ms` milisekund
+static void resumeSoon()
+{
+    if (paused()) pauseUntil = millis() + 300;
+}
 static void pauseFor(uint32_t ms)
 {
     uint32_t u = millis() + ms;
@@ -219,7 +223,8 @@ static void task(void*)
             else {
                 uint32_t t0 = millis();
                 session();
-                if (millis() - t0 > 120000 || paused()) backoff = 2000;   // długo działało albo wstrzymane – szybko wracamy
+                if (paused()) backoff = 200;   // wstrzymane – wracamy zaraz po zwolnieniu
+                else if (millis() - t0 > 120000) backoff = 2000;   // długo działało – szybko wracamy
                 else backoff = min<uint32_t>(backoff * 2, 600000);
             }
         }

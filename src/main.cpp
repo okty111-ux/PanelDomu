@@ -261,6 +261,7 @@ static bool httpsReq(const char* method, const String& url, const String& body,
     }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
+    mq::resumeSoon();
     return ok;
 }
 
@@ -1145,6 +1146,7 @@ static void updInstall()
         if (h) {
             esp_http_client_close(h);
             esp_http_client_cleanup(h);
+    mq::resumeSoon();
         }
         updState = "error";
         updMsg = "Pobieranie nie powiodło się (HTTP " + String(st) + ")";
@@ -1155,6 +1157,7 @@ static void updInstall()
         updMsg = "Za mało miejsca na aktualizację";
         esp_http_client_close(h);
         esp_http_client_cleanup(h);
+    mq::resumeSoon();
         return;
     }
     updDone = 0;
@@ -1166,6 +1169,7 @@ static void updInstall()
     }
     esp_http_client_close(h);
     esp_http_client_cleanup(h);
+    mq::resumeSoon();
     if ((updTotal && updDone != updTotal) || !Update.end(true)) {
         Update.abort();
         updState = "error";
@@ -1698,8 +1702,11 @@ void setup()
     // mało pamięci na kolejne połączenie TLS → chwilowo zamykamy stałe połączenie z kolejką wiadomości
     tlsBeforeConnect = [] {
         // chmura przechowuje wiadomości, więc po wznowieniu nic nie ginie – najwyżej przyjdzie kilka sekund później
-        if (mq::connected || mq::paused()) mq::pauseFor(10000);
+        // najpierw sprawdzamy, czy pamięci wystarczy na dwa połączenia naraz
+        if (mq::paused()) { mq::pauseFor(15000); return; }
+        if (mq::connected && (heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < 48000 || ESP.getFreeHeap() < 70000)) mq::pauseFor(15000);
     };
+    tlsAfterClose = [] { mq::resumeSoon(); };
     mq::begin(cfg.cid, cfg.secret, cfg.host);
     rtc::begin(tuya);
     rtc::apiErr = [] { return lastErr; };
