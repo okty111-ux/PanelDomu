@@ -728,6 +728,9 @@ function openPop(id){
    var wc=document.createElement('input'); wc.type='checkbox'; wc.checked=WARM.always; wc.style.marginRight='6px';
    wc.onchange=function(){ WARM.always=wc.checked; try{ localStorage.setItem('warmAlways',wc.checked?'1':'0'); }catch(e){} if(wc.checked){ WARM.tried=0; warmStart(); } };
    wl.appendChild(wc); wl.appendChild(document.createTextNode('Trzymaj podgląd zawsze gotowy na tym urządzeniu')); PC.appendChild(wl); }
+  var CB=function(k,txt){ var l=document.createElement('label'); l.className='bigs'; l.style.cssText='display:block;margin-top:6px;opacity:.8'; var c=document.createElement('input'); c.type='checkbox'; c.checked=popOn(k); c.style.marginRight='6px'; c.onchange=function(){ try{ localStorage.setItem(k,c.checked?'1':'0'); }catch(e){} }; l.appendChild(c); l.appendChild(document.createTextNode(txt)); PC.appendChild(l); };
+  CB('popRing','Na tym urządzeniu otwieraj podgląd, gdy ktoś zadzwoni'); CB('popMotion','…i gdy kamera wykryje ruch');
+  if(s.mq){ var mqd=document.createElement('div'); mqd.className='bigs'; mqd.style.cssText='margin-top:6px;opacity:.6;font-size:12px'; mqd.textContent=s.mq.on?('Powiadomienia na żywo z Tuya: działają ('+s.mq.n+' wiad.)'):('Powiadomienia na żywo z Tuya: nie działają – '+(s.mq.err||'łączenie…')); PC.appendChild(mqd); }
   if(!DEMO) setTimeout(function(){ if(SEL===id&&!LIVE) startLive(id); },30);
  } else if(d.t==='th'||d.t==='t'){
   var b=document.createElement('div'); b.className='big'; b.textContent=(s.t!=null?s.t.toFixed(1):'--')+' °C'; PC.appendChild(b);
@@ -760,7 +763,10 @@ function anim(id,to){ var s=ST[id]; clearInterval(s._a); s._a=setInterval(functi
 /* ===== Odpytywanie ESP32 ===== */
 var everOk=false, lastJs='';
 var ringShown=false;
-function checkRing(){ var r=ST.domofon&&ST.domofon.ring; if(r&&!ringShown&&!EDIT){ ringShown=true; openPop('domofon'); } if(!r) ringShown=false; }
+function popOn(k){ try{ return localStorage.getItem(k)!=='0'; }catch(e){ return true; } }
+var lastMS=null;
+function checkRing(){ var s=ST.domofon; if(!s) return; var r=s.ring; if(r&&!ringShown&&!EDIT&&popOn('popRing')){ ringShown=true; openPop('domofon'); } if(!r) ringShown=false;
+ if(s.mseq!=null){ if(lastMS!==null&&s.mseq!==lastMS&&!EDIT&&SEL!=='domofon'&&popOn('popMotion')) openPop('domofon'); lastMS=s.mseq; } }
 function poll(){
  xhr('GET','api/state',null,function(j){ everOk=true; DEMO=false; $('demo').style.display='none'; var js=JSON.stringify(j); if(js===lastJs) return; lastJs=js; for(var k in j) ST[k]=j[k]; if(!dragging) drawDevs(); renderEnergy(); checkRing(); },
   function(){ if(!everOk){ DEMO=true; $('demo').style.display='inline'; } });

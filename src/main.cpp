@@ -21,6 +21,7 @@
 #include "tuyartc.h"
 #include "philips.h"
 #include "midea.h"
+#include "tuyamq.h"
 
 extern "C" esp_err_t esp_crt_bundle_attach(void* conf);
 
@@ -623,7 +624,41 @@ static float numVal(JsonVariantConst v, bool& ok)
 }
 
 static String lastRingVal;
-static uint32_t ringUntil = 0;
+static uint32_t ringUntil = 0, motionUntil = 0;
+static uint32_t ringSeq = 0, motionSeq = 0;   // liczniki zdarzeń (panel otwiera podgląd przy nowym)
+
+// zmiana stanu wypchnięta przez chmurę (kolejka wiadomości): zapis do stanu i wykrycie dzwonka / ruchu
+static void onPushStatus(const String& dev, JsonArrayConst st)
+{
+    bool isBell = dev == cfg.tid[devIndex("domofon")];
+    bool ring = false, motion = false;
+    {
+        Lock l(dataMtx);
+        JsonObject o = raw[dev].is<JsonObject>() ? raw[dev].as<JsonObject>() : raw[dev].to<JsonObject>();
+        for (JsonObjectConst it : st) {
+            const char* code = it["code"] | "";
+            if (!*code) continue;
+            o[code] = it["value"];
+            if (!isBell) continue;
+            String c = code;
+            if (c == "doorbell_active" || c == "doorbell_pic") ring = true;
+            else if (c == "movement_detect_pic" || c == "alarm_message") motion = true;
+            else if (c == "initiative_message") {
+                // base64 z JSON-em: "cmd" mówi, co się stało (ipc_human, ipc_motion, ac_doorbell…)
+                const char* v = it["value"] | "";
+                size_t n = strlen(v), ol = 0;
+                std::vector<unsigned char> b(n + 1);
+                String js;
+                if (!mbedtls_base64_decode(b.data(), b.size(), &ol, (const unsigned char*)v, n)) js = String((const char*)b.data(), ol);
+                if (js.indexOf("doorbell") >= 0) ring = true;
+                else motion = true;
+            }
+        }
+    }
+    uint32_t now = millis();
+    if (ring) { ringUntil = now + 60000; ringSeq++; }
+    else if (motion) { motionUntil = now + 30000; motionSeq++; }
+}
 
 // doorbell_pic: base64 z adresem URL (czasem z prefiksem / w JSON-ie) -> URL
 static String picUrl(const char* v)
@@ -719,7 +754,7 @@ static void buildState(JsonDocument& out)
             if (!act.isNull()) {
                 String a = act.as<String>();
                 if (a.length() && a != lastRingVal) {
-                    if (lastRingVal.length()) ringUntil = now + 60000;
+                    if (lastRingVal.length() && (int32_t)(ringUntil - now) <= 0) { ringUntil = now + 60000; ringSeq++; }
                     lastRingVal = a;
                 }
                 time_t rt = (time_t)atol(a.c_str());
@@ -732,6 +767,14 @@ static void buildState(JsonDocument& out)
                 }
             }
             s["ring"] = (int32_t)(ringUntil - now) > 0;
+            s["motion"] = (int32_t)(motionUntil - now) > 0;
+            s["rseq"] = ringSeq;
+            s["mseq"] = motionSeq;
+            JsonObject m = s["mq"].to<JsonObject>();   // powiadomienia na żywo z chmury
+            m["on"] = (bool)mq::connected;
+            m["n"] = mq::msgs;
+            if (mq::err.length()) m["err"] = mq::err;
+            m["heap"] = ESP.getFreeHeap() / 1024;
         }
     }
     if (fusionOk && !energy.isNull()) {
@@ -1622,6 +1665,8 @@ void setup()
     ph::begin();
     md::activeMs = [] { return (uint32_t)lastClientMs; };
     md::begin();
+    mq::onStatus = onPushStatus;
+    mq::begin(cfg.cid, cfg.secret, cfg.host);
     rtc::begin(tuya);
     rtc::apiErr = [] { return lastErr; };
     xTaskCreate(bgTask, "bg", 12288, nullptr, 1, nullptr);
