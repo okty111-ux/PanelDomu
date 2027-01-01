@@ -688,6 +688,10 @@ function openPop(id){
   if(s.last){ var lt=document.createElement('div'); lt.className='bigs'; lt.style.marginTop='6px'; lt.textContent='ostatni dzwonek: '+s.last; PC.appendChild(lt); }
   im.id='camBox'; PC.appendChild(im);
   PC.appendChild(row([btn('Otwórz',function(){cmd(id,'unlock');done();},'pri'),btn('Na żywo',function(){ startLive(id); }),btn('Zamknij',function(){ST[id].ring=false;closePop();})]));
+  if(!OLDDEV){ var wl=document.createElement('label'); wl.className='bigs'; wl.style.cssText='display:block;margin-top:8px;opacity:.8';
+   var wc=document.createElement('input'); wc.type='checkbox'; wc.checked=WARM.always; wc.style.marginRight='6px';
+   wc.onchange=function(){ WARM.always=wc.checked; try{ localStorage.setItem('warmAlways',wc.checked?'1':'0'); }catch(e){} if(wc.checked){ WARM.tried=0; warmStart(); } };
+   wl.appendChild(wc); wl.appendChild(document.createTextNode('Trzymaj podgląd zawsze gotowy na tym urządzeniu')); PC.appendChild(wl); }
   if(!DEMO) setTimeout(function(){ if(SEL===id&&!LIVE) startLive(id); },30);
  } else if(d.t==='th'||d.t==='t'){
   var b=document.createElement('div'); b.className='big'; b.textContent=(s.t!=null?s.t.toFixed(1):'--')+' °C'; PC.appendChild(b);
@@ -803,11 +807,13 @@ if(!OLDDEV) setTimeout(function(){ loadHls(); },3000);
 /* dotyk panelu = ktoś z niego korzysta → płytka trzyma kamerę domofonu w gotowości */
 /* „rozgrzany” strumień: gdy ktoś korzysta z panelu, przeglądarka co 3 s pobiera listę odcinków HLS (kilka kB),
    więc kamera cały czas nadaje do serwera Tuya i po kliknięciu obraz jest od razu */
-var WARM={url:'',t:0,iv:null,busy:false,last:0,tried:0};
+var WARM={url:'',t:0,iv:null,busy:false,last:0,tried:0,always:false};
+try{ WARM.always=localStorage.getItem('warmAlways')==='1'; }catch(e){}
+setInterval(function(){ if(WARM.always&&!WARM.iv) warmStart(); },60000);
 function warmStop(){ clearInterval(WARM.iv); WARM.iv=null; WARM.url=''; }
 function warmStart(){ if(DEMO||OLDDEV||WARM.busy||WARM.iv) return; var n=Date.now(); if(n-WARM.tried<60000) return; WARM.tried=n; WARM.busy=true;
  xhr('POST','api/cmd',{id:'domofon',cmd:'live'},function(j){ WARM.busy=false; if(!j||!j.url) return; WARM.url=j.url; WARM.t=Date.now();
-  WARM.iv=setInterval(function(){ if(Date.now()-WARM.last>600000){ warmStop(); return; }
+  WARM.iv=setInterval(function(){ if(!WARM.always&&Date.now()-WARM.last>600000){ warmStop(); return; }
    var r=new XMLHttpRequest(); try{ r.open('GET',WARM.url,true); }catch(e){ warmStop(); return; } r.timeout=4000;
    r.onreadystatechange=function(){ if(r.readyState===4&&r.status!==200){ warmStop(); warmStart(); } }; r.send(); },3000);
  },function(){ WARM.busy=false; },20000); }
