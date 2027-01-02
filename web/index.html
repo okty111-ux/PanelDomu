@@ -93,6 +93,7 @@ input[type=range]{width:100%;height:44px;margin:6px 0 0}
   <span id="en"></span>
   <span id="clock"></span>
   <span class="badge" id="demo">DEMO</span>
+  <button class="tbtn" id="bCov" title="Wszystkie rolety"><svg width="16" height="14" viewBox="0 0 16 14" style="vertical-align:-2px;margin-right:5px"><rect x="1" y="1" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 4h10M3 6.5h10M3 9h10" stroke="currentColor" stroke-width="1.2"/></svg>Rolety</button>
   <button class="tbtn" id="b3d">3D</button>
   <button class="tbtn" id="bEdit">Układ</button>
   <button class="tbtn" id="bSet" onclick="location.href='setup'">Ustawienia</button>
@@ -634,6 +635,16 @@ function arm(ms){ if(LIVE&&ms<120000) ms=120000; clearTimeout(hideT); var bar=$(
  setTimeout(function(){ bar.style.webkitTransition='-webkit-transform '+ms+'ms linear'; bar.style.transition='transform '+ms+'ms linear'; bar.style.webkitTransform='scaleX(0)'; bar.style.transform='scaleX(0)'; },20);
  hideT=setTimeout(closePop,ms); }
 function closePop(){ clearTimeout(hideT); rtcStop(); if(LIVE){ LIVE=false; if(HLSJS){ try{HLSJS.destroy();}catch(e){} HLSJS=null; } var cb=$('camBox'); if(cb) cb.innerHTML=''; } POP.style.display='none'; $('ov').style.display='none'; SEL=null; drawDevs(); }
+/* wszystkie rolety naraz – przycisk na górnym pasku */
+function coversAll(){ var L=[]; for(var i=0;i<DEVS.length;i++) if(DEVS[i].t==='cover') L.push(DEVS[i]); return L; }
+function openCovers(){ var L=coversAll(); SEL=null; PC.innerHTML='';
+ var h=document.createElement('div'); h.className='ph'; var op=0; for(var i=0;i<L.length;i++){ var s=ST[L[i].st||L[i].id]||{}; if(s.pos>5) op++; }
+ h.innerHTML='<span class="pt">Wszystkie rolety</span><span class="ps">'+(op?'otwarte: '+op+' z '+L.length:'wszystkie zamknięte')+'</span>'; PC.appendChild(h);
+ var all=function(c){ for(var i=0;i<L.length;i++) cmd(L[i].st||L[i].id,c); arm(2500); };
+ PC.appendChild(row([btn('▲ Otwórz wszystkie',function(){ all('open'); },'pri'),btn('■',function(){ all('stop'); }),btn('▼ Zamknij wszystkie',function(){ all('close'); })]));
+ for(var j=0;j<L.length;j++){ (function(d){ var s=ST[d.st||d.id]||{}; var r=document.createElement('div'); r.className='bigs'; r.style.cssText='display:-webkit-flex;display:flex;padding:6px 2px;border-top:1px solid #2c3442;cursor:pointer;text-align:left';
+  r.innerHTML='<span style="-webkit-flex:1;flex:1">'+d.n+'</span><b>'+(s.pos!=null?Math.round(s.pos)+'%':'–')+'</b>'; r.onclick=function(e){ e.stopPropagation(); openPop(d.id); }; PC.appendChild(r); })(L[j]); }
+ POP.style.display='block'; $('ov').style.display='block'; arm(10000); }
 function btn(txt,fn,cls){ var b=document.createElement('button'); b.className='b'+(cls?' '+cls:''); b.innerHTML=txt; b.onclick=function(e){ e.stopPropagation(); fn(); }; return b; }
 function row(btns){ var r=document.createElement('div'); r.className='row'; for(var i=0;i<btns.length;i++) r.appendChild(btns[i]); return r; }
 var ACM={1:'Auto',2:'Chłodzenie',3:'Osuszanie',4:'Grzanie',5:'Wentylator'};
@@ -843,7 +854,7 @@ $('en').onclick=openEnergy;
 
 /* ===== Start ===== */
 drawPlan(0); drawPlan(1); drawDevs();
-$('b3d').onclick=function(){ setMode(!V3); }; try{ if(localStorage.getItem('dom3d')==='1') setMode(true); }catch(e){} renderEnergy(); tick(); setInterval(tick,10000);
+$('b3d').onclick=function(){ setMode(!V3); }; $('bCov').onclick=function(){ if(!EDIT) openCovers(); }; try{ if(localStorage.getItem('dom3d')==='1') setMode(true); }catch(e){} renderEnergy(); tick(); setInterval(tick,10000);
 $('demo').style.display='inline'; poll(); setInterval(poll,2000);
 xhr('GET','api/layout',null,function(j){ if(j&&typeof j==='object'){ for(var k in j) POS[k]=j[k]; drawDevs(); } });
 /* w demo: czujnik ruchu w garderobie co jakiś czas „wykrywa” ruch */
