@@ -93,7 +93,6 @@ input[type=range]{width:100%;height:44px;margin:6px 0 0}
   <span id="en"></span>
   <span id="clock"></span>
   <span class="badge" id="demo">DEMO</span>
-  <button class="tbtn" id="bCov" title="Wszystkie rolety"><svg width="16" height="14" viewBox="0 0 16 14" style="vertical-align:-2px;margin-right:5px"><rect x="1" y="1" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 4h10M3 6.5h10M3 9h10" stroke="currentColor" stroke-width="1.2"/></svg>Rolety</button>
   <button class="tbtn" id="b3d">3D</button>
   <button class="tbtn" id="bEdit">Układ</button>
   <button class="tbtn" id="bSet" onclick="location.href='setup'">Ustawienia</button>
@@ -201,6 +200,7 @@ var DEVS = [
  {id:'tv2', n:'Telewizor sypialnia', f:1,t:'tv', x:820, y:1695},
  {id:'tv3', n:'Telewizor Nikoli', f:1,t:'tv', x:562, y:1150},
  {id:'klima', n:'Klimatyzator', f:1,t:'ac', x:1300, y:1130},
+ {id:'rolety', n:'Wszystkie rolety', f:0,t:'allcov', x:700, y:600},
  {id:'sw_sch2', st:'sw_sch', n:'Światło schody', f:1,t:'light', x:820, y:1195},
  {id:'th_syp', tid:'bf41caee6c5435820c06sf',  n:'Sypialnia',        f:1,t:'th',    x:880, y:1650},
  {id:'wen_syp', tid:'bfb97663ac15a3f0b2st2j', n:'Wentylator sypialnia',f:1,t:'fan',x:1080,y:1650},
@@ -492,6 +492,7 @@ function icon(g,t,s){
  else if(t==='fan'){ el('circle',{cx:0,cy:0,r:2,'class':'icf'},g); for(var a=0;a<3;a++) el('ellipse',{cx:0,cy:-6,rx:3,ry:5.5,'class':'ic',transform:'rotate('+(a*120)+')'},g); }
  else if(t==='valve'){ el('path',{d:'M0 -10 C0 -10 -7 -1 -7 3 A7 7 0 0 0 7 3 C7 -1 0 -10 0 -10 Z','class':'ic'},g); }
  else if(t==='vacuum'){ el('circle',{cx:0,cy:0,r:9,'class':'ic'},g); el('circle',{cx:0,cy:-3,r:2.5,'class':'icf'},g); el('line',{x1:-6,y1:4,x2:6,y2:4,'class':'ic'},g); }
+ else if(t==='allcov'){ el('rect',{x:-10,y:-10,width:20,height:20,rx:2,'class':'ic'},g); el('path',{d:'M-7 -5h14M-7 -1h14M-7 3h14M0 6.5v5M-3 9l3 3 3-3','class':'ic'},g); }
  else if(t==='ac'){ el('rect',{x:-11,y:-8,width:22,height:9,rx:2,'class':'ic'},g); el('path',{d:'M-6 4 Q-4 7 -6 10 M0 4 Q2 7 0 10 M6 4 Q8 7 6 10','class':'ic'},g); }
  else if(t==='tv'){ el('rect',{x:-10,y:-7,width:20,height:13,rx:1.5,'class':'ic'},g); el('line',{x1:-4,y1:9,x2:4,y2:9,'class':'ic'},g); el('line',{x1:0,y1:6,x2:0,y2:9,'class':'ic'},g); }
  else if(t==='intercom'){ el('rect',{x:-7,y:-10,width:14,height:20,rx:2,'class':'ic'},g); el('circle',{cx:0,cy:-4,r:3,'class':'ic'},g); el('line',{x1:-3,y1:5,x2:3,y2:5,'class':'ic'},g); }
@@ -507,6 +508,7 @@ function color(d,s){
   case 'motion': case 'presence': return s.on?'#c0504d':'#3a4352';
   case 'intercom': return s.ring?'#d9534f':'#3a4352';
   case 'tv': return s.on?'#2d5bd7':'#3a4352';
+  case 'allcov': return '#2b6cb0';
   case 'ac': return !s.on?'#3a4352':({1:'#6a5acd',2:'#2d8fd7',3:'#2f9e8f',4:'#d9534f',5:'#e0a020'}[s.mode]||'#2d8fd7');
  }
  return '#3a4352';
@@ -653,6 +655,7 @@ function stateTxt(d,s){
   case 'cover': return s.pos>=95?'Otwarta':(s.pos<=5?'Zamknięta':'Otwarta '+Math.round(s.pos)+'%');
   case 'vacuum': return s.offline?'brak połączenia z chmurą':(s.raw&&(s.raw.status||s.raw.mode)?String(s.raw.status||s.raw.mode):'');
   case 'tv': return !s.paired?'niesparowany':(s.on?'włączony':'wyłączony');
+  case 'allcov': return 'otwórz / zamknij wszystkie';
   case 'ac': return (!s.ok&&s.err)?'brak połączenia':(s.on==null?'':(s.on?(ACM[s.mode]||'')+' · '+s.target+'°':'Wyłączony')+(s['in']!=null?' · w pokoju '+s['in']+'°':''));
   case 'gate': return s.moving?'W ruchu…':(s.open?'Otwarta':'Zamknięta');
   case 'door': return s.open?'Otwieranie…':'';
@@ -665,6 +668,7 @@ function stateTxt(d,s){
  return s.on?'Włączone':'Wyłączone';
 }
 function openPop(id){
+ if(id==='rolety'){ openCovers(); return; }
  var d=devById(id), sid=d.st||d.id, s=ST[sid]||{}; SEL=id; PC.innerHTML=''; var pid=id; id=sid;
  var h=document.createElement('div'); h.className='ph'; h.innerHTML='<span class="pt">'+d.n+'</span><span class="ps">'+stateTxt(d,s)+'</span>'; PC.appendChild(h);
  var done=function(){ arm(1500); };
@@ -854,7 +858,7 @@ $('en').onclick=openEnergy;
 
 /* ===== Start ===== */
 drawPlan(0); drawPlan(1); drawDevs();
-$('b3d').onclick=function(){ setMode(!V3); }; $('bCov').onclick=function(){ if(!EDIT) openCovers(); }; try{ if(localStorage.getItem('dom3d')==='1') setMode(true); }catch(e){} renderEnergy(); tick(); setInterval(tick,10000);
+$('b3d').onclick=function(){ setMode(!V3); }; try{ if(localStorage.getItem('dom3d')==='1') setMode(true); }catch(e){} renderEnergy(); tick(); setInterval(tick,10000);
 $('demo').style.display='inline'; poll(); setInterval(poll,2000);
 xhr('GET','api/layout',null,function(j){ if(j&&typeof j==='object'){ for(var k in j) POS[k]=j[k]; drawDevs(); } });
 /* w demo: czujnik ruchu w garderobie co jakiś czas „wykrywa” ruch */
